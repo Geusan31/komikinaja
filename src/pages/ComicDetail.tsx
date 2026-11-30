@@ -902,7 +902,7 @@ export const ComicDetail: React.FC = () => {
                   className="px-4 py-2.5 min-h-11 rounded-lg font-semibold text-xs border border-[var(--color-line)] text-ink hover:bg-ink/5 transition-colors flex items-center gap-2"
                 >
                   <Users size={15} aria-hidden="true" />
-                  Komunitas
+                  {t('nav.community')}
                 </Link>
               )}
             </div>

@@ -379,20 +379,20 @@ export const ReadingMode: React.FC = () => {
 
             <div className="flex flex-col gap-1 items-center">
               <span className="text-[11px] font-semibold text-ink-muted bg-ink/10 px-2.5 py-0.5 rounded-md">
-                Simulasi • Sandbox
+                {t('read.sandboxBadge')}
               </span>
               <h1 className="text-2xl font-bold font-heading text-ink mt-1">
-                Chapter Khusus Koin
+                {t('read.lockedTitle')}
               </h1>
               <p className="text-xs text-ink-muted">
-                {comic?.title} — Chapter {lockedChapter.number}
+                {comic?.title} — {t('read.chapterLabel')} {lockedChapter.number}
               </p>
             </div>
 
             <div className="w-full bg-background/80 border border-[var(--color-line)] rounded-lg p-3.5 flex justify-between items-center text-xs">
               <div className="flex items-center gap-2 font-medium text-ink-muted">
                 <Coins size={15} className="text-ink-muted" aria-hidden="true" />
-                <span>Harga Chapter:</span>
+                <span>{t('read.priceLabel')}:</span>
               </div>
               <span className="font-heading font-bold text-base text-ink">
                 {lockedChapter.priceCoins || 10} Koin
@@ -400,7 +400,7 @@ export const ReadingMode: React.FC = () => {
             </div>
 
             <div className="w-full flex justify-between items-center text-xs text-ink-muted px-1">
-              <span>Saldo Koin Anda:</span>
+              <span>{t('read.balanceLabel')}:</span>
               <span className="font-bold text-ink text-sm flex items-center gap-1">
                 <Coins size={13} className="text-ink-muted" />
                 {userCoins} Koin
@@ -417,7 +417,7 @@ export const ReadingMode: React.FC = () => {
               {userCoins >= (lockedChapter.priceCoins || 10) ? (
                 <Button onClick={handleUnlock} disabled={unlocking} fullWidth>
                   <Lock size={15} aria-hidden="true" />
-                  {unlocking ? 'Membuka...' : `Buka Chapter (${lockedChapter.priceCoins || 10} Koin)`}
+                  {unlocking ? t('common.loading') : t('read.unlockWithPrice', { price: lockedChapter.priceCoins || 10 })}
                 </Button>
               ) : (
                 <Link
@@ -425,12 +425,12 @@ export const ReadingMode: React.FC = () => {
                   className="w-full min-h-11 py-3 bg-primary text-white font-semibold rounded-lg hover:bg-primary-hover transition-colors flex items-center justify-center gap-2 text-sm shadow-sm"
                 >
                   <Coins size={15} aria-hidden="true" />
-                  Isi Saldo di Dompet Demo
+                  {t('read.topUpCoins')}
                 </Link>
               )}
 
               <Button variant="outline" size="sm" fullWidth onClick={() => navigate(`/comic/${id}`)}>
-                Kembali ke Info Komik
+                {t('read.backToDetail')}
               </Button>
             </div>
           </div>
