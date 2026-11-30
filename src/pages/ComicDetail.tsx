@@ -450,11 +450,11 @@ const ChapterItem: React.FC<ChapterItemProps> = ({
 
   return (
     <>
-      <li>
+      <li className="flex items-stretch gap-2">
         {canRead ? (
           <Link
             to={`/read/${comicId}/${chapter.number}`}
-            className={`flex items-center justify-between gap-3 rounded-xl px-5 py-4 transition-colors group border ${
+            className={`flex-1 flex items-center justify-between gap-3 rounded-xl px-5 py-4 transition-colors group border ${
               isLastRead
                 ? 'bg-surface border-primary shadow-sm'
                 : isRead
@@ -503,7 +503,7 @@ const ChapterItem: React.FC<ChapterItemProps> = ({
           <button
             type="button"
             onClick={() => setShowUnlock(true)}
-            className="w-full flex items-center justify-between gap-3 bg-surface/50 hover:bg-surface border border-[var(--color-line)] rounded-xl px-5 py-4 transition-colors group text-left cursor-pointer"
+            className="flex-1 flex items-center justify-between gap-3 bg-surface/50 hover:bg-surface border border-[var(--color-line)] rounded-xl px-5 py-4 transition-colors group text-left cursor-pointer"
           >
             <div className="flex items-center gap-2.5 flex-wrap min-w-0">
               <span className="font-heading font-semibold text-ink-muted text-sm">
@@ -526,6 +526,18 @@ const ChapterItem: React.FC<ChapterItemProps> = ({
               {t('detail.unlockPrice', { coins: chapter.priceCoins })}
             </span>
           </button>
+        )}
+        {canRead && chapter.pdfUrl && (
+          <a
+            href={chapter.pdfUrl + '?download'}
+            target="_blank"
+            rel="noreferrer"
+            className="shrink-0 self-center px-3 py-2 rounded-lg text-xs font-bold border border-[var(--color-line)] text-ink hover:bg-ink/5 transition-colors flex items-center gap-1.5"
+            aria-label={t('detail.downloadPdf')}
+          >
+            <FileDown size={14} aria-hidden="true" />
+            {t('detail.downloadPdf')}
+          </a>
         )}
       </li>
       {showUnlock && (
@@ -882,18 +894,6 @@ export const ComicDetail: React.FC = () => {
                 </button>
               )}
 
-              {/* Unduh lampiran PDF karya (opsional) */}
-              {isCreator && creator?.pdfUrl && (
-                <a
-                  href={creator.pdfUrl + '?download'}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="px-4 py-2.5 min-h-11 rounded-lg font-semibold text-xs border border-[var(--color-line)] text-ink hover:bg-ink/5 transition-colors flex items-center gap-2"
-                >
-                  <FileDown size={15} aria-hidden="true" />
-                  {t('detail.downloadPdf')}
-                </a>
-              )}
 
               {/* Community link */}
               {communityId && (

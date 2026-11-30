@@ -226,21 +226,9 @@ export const translations: Translations = {
     'addComic.viewComic': 'Lihat Karya',
     'addComic.done': 'Selesai',
 
-    // Lampiran PDF
-    'addComic.pdfSection': 'Lampiran Karya (PDF)',
-    'addComic.pdfLabel': 'Pilih PDF',
-    'addComic.pdfHint': 'Opsional. Maksimal 30 MB, format PDF. Akan tampil sebagai tombol unduh di halaman karya.',
-    'addComic.pdfInvalid': 'Berkas harus berupa PDF.',
-    'addComic.pdfUploaded': 'Lampiran PDF berhasil disimpan.',
-    'addComic.pdfRemoved': 'Lampiran PDF dihapus.',
-    'addComic.pdfNone': 'Belum ada lampiran PDF.',
-    'addComic.pdfReplace': 'Ganti PDF',
-    'addComic.pdfUploadBtn': 'Unggah',
-    'addComic.pdfRemoveBtn': 'Hapus Lampiran',
-    'addComic.pdfRemove': 'Hapus pilihan',
-    'addComic.pdfFailed': 'Komik tersimpan, tetapi lampiran PDF gagal disimpan. Unggah ulang dari mode kelola.',
 
     // Edit / hapus karya
+    'addComic.pdfFailed': 'Halaman tersimpan, tetapi PDF chapter gagal dibuat.',
     'addComic.editSection': 'Edit Karya',
     'addComic.saveChanges': 'Simpan Perubahan',
     'addComic.updated': 'Karya berhasil diperbarui.',
@@ -318,7 +306,7 @@ export const translations: Translations = {
     // Support Author & Premium Chapter
     'detail.supportAuthor': 'Dukung Kreator',
     'detail.supportWall': 'Support Wall',
-    'detail.downloadPdf': 'Unduh Karya (PDF)',
+    'detail.downloadPdf': 'Unduh PDF',
     'detail.topSupporters': 'Top Supporters',
     'detail.recentCheers': 'Pesan Dukungan Terbaru',
     'detail.noSupporters': 'Belum ada dukungan. Jadilah yang pertama mendukung kreator ini!',
@@ -594,19 +582,7 @@ export const translations: Translations = {
     'addComic.viewComic': 'View Work',
     'addComic.done': 'Done',
 
-    // PDF attachment
-    'addComic.pdfSection': 'Work Attachment (PDF)',
-    'addComic.pdfLabel': 'Choose PDF',
-    'addComic.pdfHint': 'Optional. Max 30 MB, PDF format. Shown as a download button on the work page.',
-    'addComic.pdfInvalid': 'File must be a PDF.',
-    'addComic.pdfUploaded': 'PDF attachment saved.',
-    'addComic.pdfRemoved': 'PDF attachment removed.',
-    'addComic.pdfNone': 'No PDF attachment yet.',
-    'addComic.pdfReplace': 'Replace PDF',
-    'addComic.pdfUploadBtn': 'Upload',
-    'addComic.pdfRemoveBtn': 'Remove Attachment',
-    'addComic.pdfRemove': 'Clear selection',
-    'addComic.pdfFailed': 'Comic saved, but the PDF attachment failed to save. Re-upload from manage mode.',
+    'addComic.pdfFailed': 'Pages saved, but the chapter PDF failed to generate.',
 
     // Edit / delete work
     'addComic.editSection': 'Edit Work',
@@ -686,7 +662,7 @@ export const translations: Translations = {
     // Support Author & Premium Chapter
     'detail.supportAuthor': 'Support Creator',
     'detail.supportWall': 'Support Wall',
-    'detail.downloadPdf': 'Download Work (PDF)',
+    'detail.downloadPdf': 'Download PDF',
     'detail.topSupporters': 'Top Supporters',
     'detail.recentCheers': 'Recent Support Messages',
     'detail.noSupporters': 'No supporters yet. Be the first to support this creator!',

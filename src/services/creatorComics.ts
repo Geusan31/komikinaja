@@ -19,8 +19,6 @@ export interface CreatorComic {
   title: string;
   description: string | null;
   coverUrl: string | null;
-  pdfUrl: string | null;
-  pdfFilename: string | null;
   genres: string[];
   authorName: string;
   createdAt: string;
@@ -33,6 +31,8 @@ export interface CreatorChapter {
   pageCount: number;
   isPremium: boolean;
   priceCoins: number;
+  pdfUrl: string | null;
+  pdfFilename: string | null;
 }
 
 interface ComicRow {
@@ -40,8 +40,6 @@ interface ComicRow {
   title: string;
   description: string | null;
   cover_url: string | null;
-  pdf_path: string | null;
-  pdf_filename: string | null;
   genres: string[] | null;
   created_at: string;
   author_id: string;
@@ -54,15 +52,13 @@ const mapComic = (row: ComicRow): CreatorComic => ({
   title: row.title,
   description: row.description,
   coverUrl: row.cover_url,
-  pdfUrl: row.pdf_path ? publicUrl(row.pdf_path) : null,
-  pdfFilename: row.pdf_filename,
   genres: row.genres ?? [],
   authorName: row.profiles?.username ?? 'Author',
   createdAt: row.created_at,
 });
 
 const COMIC_SELECT =
-  'id, title, description, cover_url, pdf_path, pdf_filename, genres, created_at, author_id, profiles(username)';
+  'id, title, description, cover_url, genres, created_at, author_id, profiles(username)';
 
 /** Unggah satu berkas ke Storage dan kembalikan path-nya (bukan URL). */
 const uploadToStorage = async (userId: string, folder: string, file: File): Promise<string> => {
@@ -80,15 +76,51 @@ const uploadToStorage = async (userId: string, folder: string, file: File): Prom
 const publicUrl = (path: string): string =>
   supabase!.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
 
-/** Validasi berkas PDF (tipe & ukuran). Kembalikan pesan error atau null. */
-const MAX_PDF_BYTES = 30 * 1024 * 1024;
-const validatePdfFile = (file: File): string | null => {
-  const nameOk = file.name.toLowerCase().endsWith('.pdf');
-  const typeOk = file.type === 'application/pdf' || file.type === '' ; // beberapa browser tidak mengisi type
-  if (!(nameOk || typeOk)) return 'Berkas harus berupa PDF.';
-  if (file.size > MAX_PDF_BYTES) return 'Ukuran PDF melebihi 30 MB.';
-  if (file.size === 0) return 'Berkas PDF kosong.';
-  return null;
+/** Generate PDF dari daftar gambar halaman (client-side, jsPDF). */
+const generateChapterPdf = async (files: File[]): Promise<File | null> => {
+  if (files.length === 0) return null;
+  const { jsPDF } = await import('jspdf');
+
+  // Baca semua gambar untuk mendapatkan dimensi & data URL.
+  const images: { dataUrl: string; width: number; height: number; type: string }[] = [];
+  for (const file of files) {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result as string);
+      r.onerror = () => reject(r.error ?? new Error('Gagal membaca gambar.'));
+      r.readAsDataURL(file);
+    });
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error('Gagal memuat gambar.'));
+      i.src = dataUrl;
+    });
+    const type = file.type && file.type.startsWith('image/') ? file.type : 'image/jpeg';
+    images.push({ dataUrl, width: img.naturalWidth, height: img.naturalHeight, type });
+  }
+
+  // jsPDF multi-halaman: ukuran halaman mengikuti dimensi gambar.
+  const first = images[0];
+  const doc = new jsPDF({
+    orientation: first.width >= first.height ? 'l' : 'p',
+    unit: 'px',
+    format: [first.width, first.height],
+  });
+  const addImg = (d: typeof doc, im: typeof images[number]) => {
+    const fmt = im.type.includes('png') ? 'PNG' : 'JPEG';
+    d.addImage(im.dataUrl, fmt, 0, 0, im.width, im.height);
+  };
+  addImg(doc, first);
+  for (let i = 1; i < images.length; i++) {
+    const im = images[i];
+    doc.addPage([im.width, im.height], im.width >= im.height ? 'l' : 'p');
+    addImg(doc, im);
+  }
+
+  const blob = doc.output('blob');
+  const name = `chapter-${Date.now()}.pdf`;
+  return new File([blob], name, { type: 'application/pdf' });
 };
 
 /** Ekstrak path Storage dari URL publik (best-effort). */
@@ -164,7 +196,7 @@ export const deleteComic = async (comicId: string): Promise<{ error: string | nu
 
   const { data: comic, error: fetchErr } = await supabase
     .from('comics')
-    .select('cover_url, pdf_path, author_id')
+    .select('cover_url, author_id')
     .eq('id', comicId)
     .maybeSingle();
   if (fetchErr || !comic) return { error: fetchErr?.message ?? 'Komik tidak ditemukan.' };
@@ -173,15 +205,16 @@ export const deleteComic = async (comicId: string): Promise<{ error: string | nu
   // Kumpulkan path berkas Storage untuk dibersihkan (best-effort).
   const { data: chapters } = await supabase
     .from('chapters')
-    .select('id, chapter_pages(image_path)')
+    .select('id, pdf_path, chapter_pages(image_path)')
     .eq('comic_id', comicId);
 
   const paths: string[] = [];
   const coverPath = extractStoragePath(comic.cover_url as string | null);
   if (coverPath) paths.push(coverPath);
-  if (comic.pdf_path) paths.push(comic.pdf_path as string);
   for (const ch of chapters ?? []) {
-    for (const pg of (ch as { chapter_pages?: { image_path: string }[] }).chapter_pages ?? []) {
+    const c = ch as { pdf_path?: string | null; chapter_pages?: { image_path: string }[] };
+    if (c.pdf_path) paths.push(c.pdf_path);
+    for (const pg of c.chapter_pages ?? []) {
       if (pg.image_path) paths.push(pg.image_path);
     }
   }
@@ -200,64 +233,6 @@ export const deleteComic = async (comicId: string): Promise<{ error: string | nu
   }
   return { error: null };
 };
-export const setComicPdf = async (
-  comicId: string,
-  file: File | null,
-): Promise<{ error: string | null }> => {
-  if (!supabase) return { error: 'Supabase belum dikonfigurasi.' };
-  const { data: userData } = await supabase.auth.getUser();
-  const userId = userData.user?.id;
-  if (!userId) return { error: 'Harus login sebagai author.' };
-
-  // Ambil state lama untuk hapus file lama (best-effort).
-  const { data: existing } = await supabase
-    .from('comics')
-    .select('pdf_path, author_id')
-    .eq('id', comicId)
-    .maybeSingle();
-  if (!existing) return { error: 'Komik tidak ditemukan.' };
-  if (existing.author_id !== userId) return { error: 'Bukan pemilik komik.' };
-
-  const oldPath = (existing.pdf_path as string | null) ?? null;
-
-  if (file === null) {
-    const { error } = await supabase
-      .from('comics')
-      .update({ pdf_path: null, pdf_filename: null })
-      .eq('id', comicId);
-    if (error) return { error: error.message };
-    if (oldPath) {
-      try { await supabase.storage.from(BUCKET).remove([oldPath]); } catch { /* best-effort */ }
-    }
-    return { error: null };
-  }
-
-  const pdfErr = validatePdfFile(file);
-  if (pdfErr) return { error: pdfErr };
-
-  let newPath: string;
-  try {
-    newPath = await uploadToStorage(userId, 'pdfs', file);
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : 'Gagal unggah PDF.' };
-  }
-
-  const { error } = await supabase
-    .from('comics')
-    .update({ pdf_path: newPath, pdf_filename: file.name })
-    .eq('id', comicId);
-  if (error) {
-    // rollback storage
-    try { await supabase.storage.from(BUCKET).remove([newPath]); } catch { /* best-effort */ }
-    return { error: error.message };
-  }
-
-  if (oldPath && oldPath !== newPath) {
-    try { await supabase.storage.from(BUCKET).remove([oldPath]); } catch { /* best-effort */ }
-  }
-  return { error: null };
-};
-
 /** Daftar karya terbit (untuk section beranda). */
 export const listPublishedComics = async (limit = 6): Promise<{ data: CreatorComic[]; error: boolean }> => {
   if (!supabase) return { data: [], error: false };
@@ -309,7 +284,7 @@ export const listChapters = async (comicId: string): Promise<CreatorChapter[]> =
   if (!supabase) return [];
   const { data } = await supabase
     .from('chapters')
-    .select('id, number, title, is_premium, price_coins, chapter_pages(id)')
+    .select('id, number, title, is_premium, price_coins, pdf_path, pdf_filename, chapter_pages(id)')
     .eq('comic_id', comicId)
     .order('number', { ascending: true });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -320,6 +295,8 @@ export const listChapters = async (comicId: string): Promise<CreatorChapter[]> =
     pageCount: row.chapter_pages?.length ?? 0,
     isPremium: Boolean(row.is_premium),
     priceCoins: Number(row.price_coins || 0),
+    pdfUrl: row.pdf_path ? publicUrl(row.pdf_path) : null,
+    pdfFilename: row.pdf_filename ?? null,
   }));
 };
 
@@ -329,19 +306,12 @@ export const createComic = async (input: {
   description: string;
   genres: string[];
   coverFile?: File | null;
-  pdfFile?: File | null;
-}): Promise<{ data: string | null; error: string | null; pdfError?: string | null }> => {
+}): Promise<{ data: string | null; error: string | null }> => {
   if (!supabase) return { data: null, error: 'Supabase belum dikonfigurasi.' };
   const { data: userData } = await supabase.auth.getUser();
   const userId = userData.user?.id;
   if (!userId) return { data: null, error: 'Harus login sebagai author.' };
   if (!input.title.trim()) return { data: null, error: 'Judul tidak boleh kosong.' };
-
-  // Validasi lampiran PDF sebelum menyentuh DB, agar error jelas & tidak setengah jalan.
-  if (input.pdfFile) {
-    const pdfErr = validatePdfFile(input.pdfFile);
-    if (pdfErr) return { data: null, error: pdfErr };
-  }
 
   let coverUrl: string | null = null;
   if (input.coverFile) {
@@ -368,15 +338,7 @@ export const createComic = async (input: {
   if (error) return { data: null, error: error.message };
   const comicId = data.id as string;
 
-  // Lampiran PDF bersifat opsional & non-fatal: komik sudah tersimpan, PDF bisa diulang dari mode kelola.
-  if (input.pdfFile) {
-    const { error: pdfErr } = await setComicPdf(comicId, input.pdfFile);
-    if (pdfErr) {
-      return { data: comicId, error: null, pdfError: pdfErr };
-    }
-  }
-
-  return { data: comicId, error: null, pdfError: null };
+  return { data: comicId, error: null };
 };
 
 /** Tambah satu chapter beserta halaman-halamannya. */
@@ -389,7 +351,7 @@ export const addChapter = async (
     priceCoins?: number;
     pageFiles: File[];
   },
-): Promise<{ error: string | null }> => {
+): Promise<{ error: string | null; pdfError?: string | null }> => {
   if (!supabase) return { error: 'Supabase belum dikonfigurasi.' };
   if (!Number.isFinite(input.number)) return { error: 'Nomor chapter tidak valid.' };
   if (input.pageFiles.length === 0) return { error: 'Pilih minimal satu gambar halaman.' };
@@ -425,7 +387,26 @@ export const addChapter = async (
     return { error: e instanceof Error ? e.message : 'Gagal unggah halaman.' };
   }
 
-  return { error: null };
+  // Generate PDF dari gambar halaman (otomatis) — non-fatal bila gagal.
+  let pdfError: string | null = null;
+  try {
+    const pdfFile = await generateChapterPdf(input.pageFiles);
+    if (pdfFile) {
+      const path = await uploadToStorage(userId, 'pdfs', pdfFile);
+      const { error: updErr } = await supabase
+        .from('chapters')
+        .update({ pdf_path: path, pdf_filename: pdfFile.name })
+        .eq('id', chapterId);
+      if (updErr) {
+        try { await supabase.storage.from(BUCKET).remove([path]); } catch { /* best-effort */ }
+        pdfError = updErr.message;
+      }
+    }
+  } catch (e) {
+    pdfError = e instanceof Error ? e.message : 'Gagal membuat PDF chapter.';
+  }
+
+  return { error: null, pdfError };
 };
 
 /** Ambil URL publik halaman-halaman sebuah chapter (terurut). */
@@ -448,7 +429,7 @@ export const findChapterByNumber = async (
   if (!supabase) return null;
   const { data } = await supabase
     .from('chapters')
-    .select('id, number, title, is_premium, price_coins, chapter_pages(id)')
+    .select('id, number, title, is_premium, price_coins, pdf_path, pdf_filename, chapter_pages(id)')
     .eq('comic_id', comicId)
     .eq('number', number)
     .maybeSingle();
@@ -462,5 +443,7 @@ export const findChapterByNumber = async (
     pageCount: row.chapter_pages?.length ?? 0,
     isPremium: Boolean(row.is_premium),
     priceCoins: Number(row.price_coins || 0),
+    pdfUrl: row.pdf_path ? publicUrl(row.pdf_path) : null,
+    pdfFilename: row.pdf_filename ?? null,
   };
 };

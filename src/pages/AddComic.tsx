@@ -3,7 +3,7 @@ import { Navbar } from '../components/Navbar';
 import { Footer } from '../components/Footer';
 import { Button } from '../components/Button';
 import { Input, Textarea } from '../components/Input';
-import { Plus, Info, Eye, FileDown, Upload, Trash2 } from 'lucide-react';
+import { Plus, Info, Eye } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useLanguage } from '../context/LanguageContext';
 import { categories } from '../data/dummy';
@@ -11,7 +11,6 @@ import {
   createComic,
   addChapter,
   getCreatorComic,
-  setComicPdf,
   updateComic,
   deleteComic,
   type CreatorChapter,
@@ -31,8 +30,6 @@ export const AddComic: React.FC = () => {
   const [genres, setGenres] = useState<string[]>([]);
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [coverPreview, setCoverPreview] = useState<string | null>(null);
-  const [pdfFile, setPdfFile] = useState<File | null>(null);
-  const [pdfName, setPdfName] = useState('');
 
   // Fase 2 — chapter
   const [createdId, setCreatedId] = useState<string | null>(null);
@@ -44,15 +41,13 @@ export const AddComic: React.FC = () => {
   const [chPrice, setChPrice] = useState('10');
 
   // Lampiran PDF saat mode kelola (sudah tersimpan)
-  const [storedPdfUrl, setStoredPdfUrl] = useState<string | null>(null);
-  const [storedPdfName, setStoredPdfName] = useState<string | null>(null);
-  const [pdfBusy, setPdfBusy] = useState(false);
+  // (dihapus: PDF kini auto dari gambar chapter)
 
   const [loadingComic, setLoadingComic] = useState(Boolean(comicParam));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const [pdfWarning, setPdfWarning] = useState('');
+  const [chapterPdfWarn, setChapterPdfWarn] = useState('');
   const [editSubmitting, setEditSubmitting] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -69,8 +64,6 @@ export const AddComic: React.FC = () => {
         setGenres(data.genres);
         setDescription(data.description ?? '');
         setCoverPreview(data.coverUrl);
-        setStoredPdfUrl(data.pdfUrl);
-        setStoredPdfName(data.pdfFilename);
         setChapters(ch);
         if (ch.length > 0) setChNumber(String(Math.max(...ch.map((c) => c.number)) + 1));
       } else {
@@ -99,54 +92,13 @@ export const AddComic: React.FC = () => {
     setPageFiles(files);
   };
 
-  const handlePdfChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0] ?? null;
-    setPdfFile(file);
-    setPdfName(file ? file.name : '');
-    // reset input value so re-selecting same file still fires change
-    e.target.value = '';
-  };
-
-  const clearPdfSelection = () => {
-    setPdfFile(null);
-    setPdfName('');
-  };
-
-  const handleManagePdfUpload = async () => {
-    if (!createdId || !pdfFile) return;
-    setError('');
-    setSuccess('');
-    setPdfBusy(true);
-    const { error: err } = await setComicPdf(createdId, pdfFile);
-    setPdfBusy(false);
-    if (err) { setError(err); return; }
-    const { data } = await getCreatorComic(createdId);
-    if (data) { setStoredPdfUrl(data.pdfUrl); setStoredPdfName(data.pdfFilename); }
-    setPdfFile(null);
-    setPdfName('');
-    setSuccess(t('addComic.pdfUploaded'));
-  };
-
-  const handleManagePdfRemove = async () => {
-    if (!createdId) return;
-    setError('');
-    setSuccess('');
-    setPdfBusy(true);
-    const { error: err } = await setComicPdf(createdId, null);
-    setPdfBusy(false);
-    if (err) { setError(err); return; }
-    setStoredPdfUrl(null);
-    setStoredPdfName(null);
-    setSuccess(t('addComic.pdfRemoved'));
-  };
-
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setSuccess('');
-    setPdfWarning('');
+    setChapterPdfWarn('');
     setSubmitting(true);
-    const { data, error: err, pdfError } = await createComic({ title, description, genres, coverFile, pdfFile });
+    const { data, error: err } = await createComic({ title, description, genres, coverFile });
     setSubmitting(false);
     if (err) {
       setError(err);
@@ -154,7 +106,6 @@ export const AddComic: React.FC = () => {
     }
     setCreatedId(data);
     setSuccess(t('addComic.created'));
-    if (pdfError) setPdfWarning(pdfError);
     setChapters([]);
     setChNumber('1');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -172,8 +123,9 @@ export const AddComic: React.FC = () => {
     }
     setError('');
     setSuccess('');
+    setChapterPdfWarn('');
     setSubmitting(true);
-    const { error: err } = await addChapter(createdId, {
+    const { error: err, pdfError } = await addChapter(createdId, {
       number: Number(chNumber),
       title: chTitle,
       isPremium: chPremium,
@@ -186,6 +138,7 @@ export const AddComic: React.FC = () => {
       return;
     }
     setSuccess(t('addComic.successChapter'));
+    if (pdfError) setChapterPdfWarn(pdfError);
     setChNumber(String(Number(chNumber) + 1));
     setChTitle('');
     setPageFiles([]);
@@ -266,10 +219,10 @@ export const AddComic: React.FC = () => {
             {success}
           </p>
         )}
-        {pdfWarning && (
+        {chapterPdfWarn && (
           <p role="status" className="w-full text-amber-700 text-sm mb-4 text-left bg-amber-500/15 border border-amber-500/30 rounded-lg px-4 py-3 font-medium">
             {t('addComic.pdfFailed')}
-            {pdfWarning && <span className="block mt-1 text-xs opacity-80">{pdfWarning}</span>}
+            <span className="block mt-1 text-xs opacity-80">{chapterPdfWarn}</span>
           </p>
         )}
 
@@ -329,41 +282,6 @@ export const AddComic: React.FC = () => {
                     {g}
                   </Button>
                 ))}
-              </div>
-            </div>
-
-            {/* Lampiran PDF (opsional) */}
-            <div className="flex flex-col gap-2 text-left">
-              <span className="font-bold text-base text-ink">{t('addComic.pdfSection')}</span>
-              <p className="text-xs text-ink-muted">{t('addComic.pdfHint')}</p>
-              <div className="flex items-center gap-3">
-                <label
-                  htmlFor="pdf"
-                  className="inline-flex items-center gap-2 px-4 py-2.5 min-h-11 border-2 border-primary text-ink rounded-lg text-sm font-bold hover:bg-primary hover:text-white transition-colors cursor-pointer"
-                >
-                  <Upload size={16} aria-hidden="true" /> {t('addComic.pdfLabel')}
-                </label>
-                <input
-                  id="pdf"
-                  type="file"
-                  accept="application/pdf,.pdf"
-                  onChange={handlePdfChange}
-                  className="sr-only"
-                />
-                {pdfName && (
-                  <span className="flex items-center gap-2 text-sm text-ink-muted truncate">
-                    <FileDown size={16} aria-hidden="true" className="shrink-0" />
-                    <span className="truncate">{pdfName}</span>
-                    <button
-                      type="button"
-                      onClick={clearPdfSelection}
-                      className="text-red-500 hover:underline shrink-0"
-                      aria-label={t('addComic.pdfRemove')}
-                    >
-                      <Trash2 size={14} aria-hidden="true" />
-                    </button>
-                  </span>
-                )}
               </div>
             </div>
 
@@ -555,82 +473,6 @@ export const AddComic: React.FC = () => {
               </div>
             </form>
 
-            {/* Lampiran PDF karya (mode kelola) */}
-            <div className="w-full flex flex-col gap-3 border border-[var(--color-line)] rounded-xl p-4 bg-surface/70 text-left">
-              <h3 className="font-bold text-lg text-ink">{t('addComic.pdfSection')}</h3>
-              <p className="text-xs text-ink-muted">{t('addComic.pdfHint')}</p>
-              {storedPdfName ? (
-                <div className="flex items-center gap-3 flex-wrap">
-                  <span className="flex items-center gap-2 text-sm text-ink-muted">
-                    <FileDown size={16} aria-hidden="true" className="shrink-0" />
-                    <span className="truncate max-w-[260px]">{storedPdfName}</span>
-                  </span>
-                  {storedPdfUrl && (
-                    <a
-                      href={storedPdfUrl + '?download'}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-sm font-bold text-ink hover:underline"
-                    >
-                      {t('detail.downloadPdf')}
-                    </a>
-                  )}
-                </div>
-              ) : (
-                <p className="text-sm text-ink-muted">{t('addComic.pdfNone')}</p>
-              )}
-              <div className="flex items-center gap-3 flex-wrap">
-                <label
-                  htmlFor="pdfManage"
-                  className="inline-flex items-center gap-2 px-4 py-2.5 min-h-11 border-2 border-primary text-ink rounded-lg text-sm font-bold hover:bg-primary hover:text-white transition-colors cursor-pointer"
-                >
-                  <Upload size={16} aria-hidden="true" />
-                  {storedPdfName ? t('addComic.pdfReplace') : t('addComic.pdfLabel')}
-                </label>
-                <input
-                  id="pdfManage"
-                  type="file"
-                  accept="application/pdf,.pdf"
-                  onChange={handlePdfChange}
-                  className="sr-only"
-                />
-                {pdfName && (
-                  <span className="flex items-center gap-2 text-sm text-ink-muted truncate">
-                    <FileDown size={16} aria-hidden="true" className="shrink-0" />
-                    <span className="truncate">{pdfName}</span>
-                    <button
-                      type="button"
-                      onClick={clearPdfSelection}
-                      className="text-red-500 hover:underline shrink-0"
-                      aria-label={t('addComic.pdfRemove')}
-                    >
-                      <Trash2 size={14} aria-hidden="true" />
-                    </button>
-                  </span>
-                )}
-                {pdfName && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={pdfBusy}
-                    onClick={handleManagePdfUpload}
-                  >
-                    {pdfBusy ? t('common.loading') : t('addComic.pdfUploadBtn')}
-                  </Button>
-                )}
-                {storedPdfName && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={pdfBusy}
-                    onClick={handleManagePdfRemove}
-                  >
-                    {pdfBusy ? t('common.loading') : t('addComic.pdfRemoveBtn')}
-                  </Button>
-                )}
-              </div>
-            </div>
 
             {/* Daftar chapter yang sudah ditambahkan */}
             <div className="w-full text-left">
