@@ -220,6 +220,26 @@ export const translations: Translations = {
     'addComic.viewComic': 'Lihat Karya',
     'addComic.done': 'Selesai',
 
+    // Lampiran PDF
+    'addComic.pdfSection': 'Lampiran Karya (PDF)',
+    'addComic.pdfLabel': 'Pilih PDF',
+    'addComic.pdfHint': 'Opsional. Maksimal 30 MB, format PDF. Akan tampil sebagai tombol unduh di halaman karya.',
+    'addComic.pdfInvalid': 'Berkas harus berupa PDF.',
+    'addComic.pdfUploaded': 'Lampiran PDF berhasil disimpan.',
+    'addComic.pdfRemoved': 'Lampiran PDF dihapus.',
+    'addComic.pdfNone': 'Belum ada lampiran PDF.',
+    'addComic.pdfReplace': 'Ganti PDF',
+    'addComic.pdfUploadBtn': 'Unggah',
+    'addComic.pdfRemoveBtn': 'Hapus Lampiran',
+    'addComic.pdfRemove': 'Hapus pilihan',
+
+    // Chapter premium
+    'addComic.premiumLabel': 'Chapter premium (berbayar koin)',
+    'addComic.premiumHint': 'Centang untuk mengunci chapter; pembaca membayar koin untuk membuka.',
+    'addComic.priceLabel': 'Harga (koin)',
+    'addComic.priceInvalid': 'Harga minimal 1 koin.',
+    'addComic.premiumBadge': 'Premium',
+
     'footer.tagline': 'Tempat komik buat warga Indonesia dan sekitarnya, update terus tiap hari.',
     'footer.explore': 'JELAJAHI',
     'footer.platform': 'PLATFORM',
@@ -284,6 +304,7 @@ export const translations: Translations = {
     // Support Author & Premium Chapter
     'detail.supportAuthor': 'Dukung Kreator',
     'detail.supportWall': 'Support Wall',
+    'detail.downloadPdf': 'Unduh Karya (PDF)',
     'detail.topSupporters': 'Top Supporters',
     'detail.recentCheers': 'Pesan Dukungan Terbaru',
     'detail.noSupporters': 'Belum ada dukungan. Jadilah yang pertama mendukung kreator ini!',
@@ -549,6 +570,26 @@ export const translations: Translations = {
     'addComic.viewComic': 'View Work',
     'addComic.done': 'Done',
 
+    // PDF attachment
+    'addComic.pdfSection': 'Work Attachment (PDF)',
+    'addComic.pdfLabel': 'Choose PDF',
+    'addComic.pdfHint': 'Optional. Max 30 MB, PDF format. Shown as a download button on the work page.',
+    'addComic.pdfInvalid': 'File must be a PDF.',
+    'addComic.pdfUploaded': 'PDF attachment saved.',
+    'addComic.pdfRemoved': 'PDF attachment removed.',
+    'addComic.pdfNone': 'No PDF attachment yet.',
+    'addComic.pdfReplace': 'Replace PDF',
+    'addComic.pdfUploadBtn': 'Upload',
+    'addComic.pdfRemoveBtn': 'Remove Attachment',
+    'addComic.pdfRemove': 'Clear selection',
+
+    // Premium chapter
+    'addComic.premiumLabel': 'Premium chapter (paid in coins)',
+    'addComic.premiumHint': 'Check to lock the chapter; readers pay coins to unlock.',
+    'addComic.priceLabel': 'Price (coins)',
+    'addComic.priceInvalid': 'Price must be at least 1 coin.',
+    'addComic.premiumBadge': 'Premium',
+
     'footer.tagline': 'Comics for Indonesians and neighbors, updated every day.',
     'footer.explore': 'EXPLORE',
     'footer.platform': 'PLATFORM',
@@ -613,6 +654,7 @@ export const translations: Translations = {
     // Support Author & Premium Chapter
     'detail.supportAuthor': 'Support Creator',
     'detail.supportWall': 'Support Wall',
+    'detail.downloadPdf': 'Download Work (PDF)',
     'detail.topSupporters': 'Top Supporters',
     'detail.recentCheers': 'Recent Support Messages',
     'detail.noSupporters': 'No supporters yet. Be the first to support this creator!',

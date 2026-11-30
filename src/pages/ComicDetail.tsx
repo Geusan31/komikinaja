@@ -18,6 +18,7 @@ import {
   MessageCircle,
   CheckCircle2,
   Play,
+  FileDown,
 } from 'lucide-react';
 import { Navbar } from '../components/Navbar';
 import { Footer } from '../components/Footer';
@@ -879,6 +880,19 @@ export const ComicDetail: React.FC = () => {
                   <Heart size={15} className="text-ink" aria-hidden="true" />
                   {t('detail.supportAuthor')}
                 </button>
+              )}
+
+              {/* Unduh lampiran PDF karya (opsional) */}
+              {isCreator && creator?.pdfUrl && (
+                <a
+                  href={creator.pdfUrl + '?download'}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-4 py-2.5 min-h-11 rounded-lg font-semibold text-xs border border-[var(--color-line)] text-ink hover:bg-ink/5 transition-colors flex items-center gap-2"
+                >
+                  <FileDown size={15} aria-hidden="true" />
+                  {t('detail.downloadPdf')}
+                </a>
               )}
 
               {/* Community link */}
