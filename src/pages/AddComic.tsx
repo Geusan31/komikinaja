@@ -52,6 +52,7 @@ export const AddComic: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [pdfWarning, setPdfWarning] = useState('');
   const [editSubmitting, setEditSubmitting] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -143,8 +144,9 @@ export const AddComic: React.FC = () => {
     e.preventDefault();
     setError('');
     setSuccess('');
+    setPdfWarning('');
     setSubmitting(true);
-    const { data, error: err } = await createComic({ title, description, genres, coverFile, pdfFile });
+    const { data, error: err, pdfError } = await createComic({ title, description, genres, coverFile, pdfFile });
     setSubmitting(false);
     if (err) {
       setError(err);
@@ -152,6 +154,7 @@ export const AddComic: React.FC = () => {
     }
     setCreatedId(data);
     setSuccess(t('addComic.created'));
+    if (pdfError) setPdfWarning(pdfError);
     setChapters([]);
     setChNumber('1');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -261,6 +264,12 @@ export const AddComic: React.FC = () => {
         {success && (
           <p role="status" className="w-full text-emerald-600 text-sm mb-4 text-left bg-emerald-500/15 border border-emerald-500/30 rounded-lg px-4 py-3 font-medium">
             {success}
+          </p>
+        )}
+        {pdfWarning && (
+          <p role="status" className="w-full text-amber-700 text-sm mb-4 text-left bg-amber-500/15 border border-amber-500/30 rounded-lg px-4 py-3 font-medium">
+            {t('addComic.pdfFailed')}
+            {pdfWarning && <span className="block mt-1 text-xs opacity-80">{pdfWarning}</span>}
           </p>
         )}
 

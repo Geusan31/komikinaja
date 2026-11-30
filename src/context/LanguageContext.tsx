@@ -238,6 +238,7 @@ export const translations: Translations = {
     'addComic.pdfUploadBtn': 'Unggah',
     'addComic.pdfRemoveBtn': 'Hapus Lampiran',
     'addComic.pdfRemove': 'Hapus pilihan',
+    'addComic.pdfFailed': 'Komik tersimpan, tetapi lampiran PDF gagal disimpan. Unggah ulang dari mode kelola.',
 
     // Edit / hapus karya
     'addComic.editSection': 'Edit Karya',
@@ -605,6 +606,7 @@ export const translations: Translations = {
     'addComic.pdfUploadBtn': 'Upload',
     'addComic.pdfRemoveBtn': 'Remove Attachment',
     'addComic.pdfRemove': 'Clear selection',
+    'addComic.pdfFailed': 'Comic saved, but the PDF attachment failed to save. Re-upload from manage mode.',
 
     // Edit / delete work
     'addComic.editSection': 'Edit Work',

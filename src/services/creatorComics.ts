@@ -330,7 +330,7 @@ export const createComic = async (input: {
   genres: string[];
   coverFile?: File | null;
   pdfFile?: File | null;
-}): Promise<{ data: string | null; error: string | null }> => {
+}): Promise<{ data: string | null; error: string | null; pdfError?: string | null }> => {
   if (!supabase) return { data: null, error: 'Supabase belum dikonfigurasi.' };
   const { data: userData } = await supabase.auth.getUser();
   const userId = userData.user?.id;
@@ -372,11 +372,11 @@ export const createComic = async (input: {
   if (input.pdfFile) {
     const { error: pdfErr } = await setComicPdf(comicId, input.pdfFile);
     if (pdfErr) {
-      return { data: comicId, error: `Komik tersimpan, tapi lampiran PDF gagal: ${pdfErr}` };
+      return { data: comicId, error: null, pdfError: pdfErr };
     }
   }
 
-  return { data: comicId, error: null };
+  return { data: comicId, error: null, pdfError: null };
 };
 
 /** Tambah satu chapter beserta halaman-halamannya. */
