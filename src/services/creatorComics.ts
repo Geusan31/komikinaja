@@ -91,7 +91,115 @@ const validatePdfFile = (file: File): string | null => {
   return null;
 };
 
-/** Set/ganti/hapus lampiran PDF sebuah komik (hanya pemilik). */
+/** Ekstrak path Storage dari URL publik (best-effort). */
+const extractStoragePath = (publicUrlValue: string | null): string | null => {
+  if (!publicUrlValue) return null;
+  const marker = `/${BUCKET}/`;
+  const idx = publicUrlValue.indexOf(marker);
+  if (idx === -1) return null;
+  return publicUrlValue.slice(idx + marker.length);
+};
+
+/** Perbarui metadata komik milik author (judul, deskripsi, genre, sampul). */
+export const updateComic = async (
+  comicId: string,
+  input: {
+    title: string;
+    description: string;
+    genres: string[];
+    coverFile?: File | null;
+  },
+): Promise<{ error: string | null }> => {
+  if (!supabase) return { error: 'Supabase belum dikonfigurasi.' };
+  const { data: userData } = await supabase.auth.getUser();
+  const userId = userData.user?.id;
+  if (!userId) return { error: 'Harus login sebagai author.' };
+  if (!input.title.trim()) return { error: 'Judul tidak boleh kosong.' };
+
+  const { data: existing, error: fetchErr } = await supabase
+    .from('comics')
+    .select('cover_url, author_id')
+    .eq('id', comicId)
+    .maybeSingle();
+  if (fetchErr || !existing) return { error: fetchErr?.message ?? 'Komik tidak ditemukan.' };
+  if (existing.author_id !== userId) return { error: 'Bukan pemilik komik.' };
+
+  let coverUrl: string | null = existing.cover_url as string | null;
+  const oldCoverPath = extractStoragePath(coverUrl);
+
+  if (input.coverFile) {
+    try {
+      const path = await uploadToStorage(userId, 'covers', input.coverFile);
+      coverUrl = publicUrl(path);
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : 'Gagal unggah sampul.' };
+    }
+  }
+
+  const { error } = await supabase
+    .from('comics')
+    .update({
+      title: input.title.trim(),
+      description: input.description.trim() || null,
+      genres: input.genres,
+      cover_url: coverUrl,
+    })
+    .eq('id', comicId)
+    .eq('author_id', userId);
+  if (error) return { error: error.message };
+
+  // Hapus sampul lama bila diganti
+  if (input.coverFile && oldCoverPath) {
+    try { await supabase.storage.from(BUCKET).remove([oldCoverPath]); } catch { /* best-effort */ }
+  }
+  return { error: null };
+};
+
+/** Hapus komik milik author beserta chapter, halaman, dan berkas Storage. */
+export const deleteComic = async (comicId: string): Promise<{ error: string | null }> => {
+  if (!supabase) return { error: 'Supabase belum dikonfigurasi.' };
+  const { data: userData } = await supabase.auth.getUser();
+  const userId = userData.user?.id;
+  if (!userId) return { error: 'Harus login sebagai author.' };
+
+  const { data: comic, error: fetchErr } = await supabase
+    .from('comics')
+    .select('cover_url, pdf_path, author_id')
+    .eq('id', comicId)
+    .maybeSingle();
+  if (fetchErr || !comic) return { error: fetchErr?.message ?? 'Komik tidak ditemukan.' };
+  if (comic.author_id !== userId) return { error: 'Bukan pemilik komik.' };
+
+  // Kumpulkan path berkas Storage untuk dibersihkan (best-effort).
+  const { data: chapters } = await supabase
+    .from('chapters')
+    .select('id, chapter_pages(image_path)')
+    .eq('comic_id', comicId);
+
+  const paths: string[] = [];
+  const coverPath = extractStoragePath(comic.cover_url as string | null);
+  if (coverPath) paths.push(coverPath);
+  if (comic.pdf_path) paths.push(comic.pdf_path as string);
+  for (const ch of chapters ?? []) {
+    for (const pg of (ch as { chapter_pages?: { image_path: string }[] }).chapter_pages ?? []) {
+      if (pg.image_path) paths.push(pg.image_path);
+    }
+  }
+
+  // Hapus baris DB (cascade chapters/pages) — RLS izinkan pemilik.
+  const { error: delErr } = await supabase
+    .from('comics')
+    .delete()
+    .eq('id', comicId)
+    .eq('author_id', userId);
+  if (delErr) return { error: delErr.message };
+
+  // Bersihkan Storage (best-effort, setelah DB berhasil).
+  if (paths.length > 0) {
+    try { await supabase.storage.from(BUCKET).remove(paths); } catch { /* best-effort */ }
+  }
+  return { error: null };
+};
 export const setComicPdf = async (
   comicId: string,
   file: File | null,

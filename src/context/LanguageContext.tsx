@@ -239,7 +239,14 @@ export const translations: Translations = {
     'addComic.pdfRemoveBtn': 'Hapus Lampiran',
     'addComic.pdfRemove': 'Hapus pilihan',
 
-    // Chapter premium
+    // Edit / hapus karya
+    'addComic.editSection': 'Edit Karya',
+    'addComic.saveChanges': 'Simpan Perubahan',
+    'addComic.updated': 'Karya berhasil diperbarui.',
+    'addComic.deleteComic': 'Hapus Karya',
+    'addComic.deleteHint': 'Menghapus karya akan menghapus semua chapter dan halaman. Tindakan ini tidak bisa dibatalkan.',
+    'addComic.deleteConfirm': 'Yakin hapus karya ini?',
+    'addComic.deleteConfirmBtn': 'Ya, Hapus',
     'addComic.premiumLabel': 'Chapter premium (berbayar koin)',
     'addComic.premiumHint': 'Centang untuk mengunci chapter; pembaca membayar koin untuk membuka.',
     'addComic.priceLabel': 'Harga (koin)',
@@ -594,7 +601,14 @@ export const translations: Translations = {
     'addComic.pdfRemoveBtn': 'Remove Attachment',
     'addComic.pdfRemove': 'Clear selection',
 
-    // Premium chapter
+    // Edit / delete work
+    'addComic.editSection': 'Edit Work',
+    'addComic.saveChanges': 'Save Changes',
+    'addComic.updated': 'Work updated successfully.',
+    'addComic.deleteComic': 'Delete Work',
+    'addComic.deleteHint': 'Deleting the work removes all chapters and pages. This action cannot be undone.',
+    'addComic.deleteConfirm': 'Delete this work?',
+    'addComic.deleteConfirmBtn': 'Yes, Delete',
     'addComic.premiumLabel': 'Premium chapter (paid in coins)',
     'addComic.premiumHint': 'Check to lock the chapter; readers pay coins to unlock.',
     'addComic.priceLabel': 'Price (coins)',

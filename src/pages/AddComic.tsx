@@ -12,6 +12,8 @@ import {
   addChapter,
   getCreatorComic,
   setComicPdf,
+  updateComic,
+  deleteComic,
   type CreatorChapter,
 } from '../services/creatorComics';
 
@@ -50,6 +52,9 @@ export const AddComic: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [editSubmitting, setEditSubmitting] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   // Mode kelola: muat komik yang sudah ada (?comic=<uuid>).
   useEffect(() => {
@@ -62,6 +67,7 @@ export const AddComic: React.FC = () => {
         setTitle(data.title);
         setGenres(data.genres);
         setDescription(data.description ?? '');
+        setCoverPreview(data.coverUrl);
         setStoredPdfUrl(data.pdfUrl);
         setStoredPdfName(data.pdfFilename);
         setChapters(ch);
@@ -187,6 +193,35 @@ export const AddComic: React.FC = () => {
   };
 
   const inManageMode = Boolean(createdId);
+
+  const handleEditComic = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!createdId) return;
+    setError('');
+    setSuccess('');
+    setEditSubmitting(true);
+    const { error: err } = await updateComic(createdId, { title, description, genres, coverFile });
+    setEditSubmitting(false);
+    if (err) { setError(err); return; }
+    setCoverFile(null);
+    if (coverFile && coverPreview) {
+      // refresh cover preview not needed; keep
+    }
+    const { data } = await getCreatorComic(createdId);
+    if (data) { setCoverPreview(data.coverUrl); setTitle(data.title); setDescription(data.description ?? ''); setGenres(data.genres); }
+    setSuccess(t('addComic.updated'));
+  };
+
+  const handleDeleteComic = async () => {
+    if (!createdId) return;
+    setError('');
+    setSuccess('');
+    setDeleting(true);
+    const { error: err } = await deleteComic(createdId);
+    setDeleting(false);
+    if (err) { setError(err); return; }
+    navigate('/profile');
+  };
 
   if (loadingComic) {
     return (
@@ -337,6 +372,85 @@ export const AddComic: React.FC = () => {
         ) : (
           /* ===================== Fase 2: Tambah chapter ===================== */
           <div className="w-full flex flex-col gap-8">
+            {/* Edit karya */}
+            <form onSubmit={handleEditComic} className="w-full flex flex-col gap-5 text-ink text-left border border-[var(--color-line)] rounded-xl p-4 bg-surface/70">
+              <h2 className="text-xl font-bold text-ink">{t('addComic.editSection')}</h2>
+              <div className="flex flex-col sm:flex-row items-start gap-6">
+                <label htmlFor="coverEdit" className="w-32 h-44 rounded-xl overflow-hidden shadow bg-surface cursor-pointer shrink-0 relative group border border-[var(--color-line)]">
+                  <img
+                    src={coverPreview || 'https://placehold.co/400x600/EAE3D2/1F2544/png?text=Cover'}
+                    alt={t('addComic.cover')}
+                    className="w-full h-full object-cover group-hover:brightness-75 transition-all"
+                  />
+                </label>
+                <input id="coverEdit" type="file" accept="image/*" onChange={handleCoverChange} className="sr-only" />
+                <div className="flex-1 w-full flex flex-col gap-4">
+                  <Input
+                    id="titleEdit"
+                    type="text"
+                    label={t('addComic.titleField')}
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    className="bg-surface border border-[var(--color-line)]"
+                    required
+                  />
+                </div>
+              </div>
+              <Textarea
+                id="descEdit"
+                label={t('addComic.description')}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                className="bg-surface border border-[var(--color-line)]"
+              />
+              <div className="flex flex-col gap-2 text-left">
+                <span className="font-bold text-base text-ink">{t('addComic.genre')}</span>
+                <div className="flex flex-wrap gap-2" role="group" aria-label={t('addComic.genre')}>
+                  {genreOptions.map((g) => (
+                    <Button
+                      key={g}
+                      type="button"
+                      variant={genres.includes(g) ? 'chipActive' : 'chip'}
+                      size="sm"
+                      pill
+                      onClick={() => toggleGenre(g)}
+                      aria-pressed={genres.includes(g)}
+                    >
+                      {g}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex justify-end">
+                <Button type="submit" disabled={editSubmitting} size="sm">
+                  {editSubmitting ? t('common.loading') : t('addComic.saveChanges')}
+                </Button>
+              </div>
+            </form>
+
+            {/* Danger zone */}
+            <div className="w-full flex flex-col gap-3 border border-red-500/30 rounded-xl p-4 bg-red-500/5 text-left">
+              <h3 className="font-bold text-ink text-red-600">{t('addComic.deleteComic')}</h3>
+              <p className="text-xs text-ink-muted">{t('addComic.deleteHint')}</p>
+              {!deleteConfirm ? (
+                <div className="flex justify-end">
+                  <Button type="button" variant="outline" size="sm" onClick={() => setDeleteConfirm(true)}>
+                    {t('addComic.deleteComic')}
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-3 justify-end flex-wrap">
+                  <span className="text-sm text-red-600 font-semibold">{t('addComic.deleteConfirm')}</span>
+                  <Button type="button" variant="outline" size="sm" onClick={() => setDeleteConfirm(false)} disabled={deleting}>
+                    {t('common.back')}
+                  </Button>
+                  <Button type="button" size="sm" onClick={handleDeleteComic} disabled={deleting}>
+                    {deleting ? t('common.loading') : t('addComic.deleteConfirmBtn')}
+                  </Button>
+                </div>
+              )}
+            </div>
+
             <div className="bg-surface/70 border border-[var(--color-line)] rounded-xl p-4 flex items-start gap-3 text-left">
               <Info size={20} className="text-ink shrink-0 mt-0.5" aria-hidden="true" />
               <p className="text-sm text-ink-muted">{t('addComic.chapterHint')}</p>
