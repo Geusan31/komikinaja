@@ -351,8 +351,7 @@ export const translations: Translations = {
     'home.resumeViewDesc': 'Komik yang terakhir kamu lihat di KomikinAja.',
     'home.viewDetail': 'Detail Komik',
     'home.chapterShort': 'Ch. {chapter}',
-
-    'detail.continueChapter': 'Lanjutkan Chapter {chapter}',
+    'home.progressLabel': 'Progres baca',
     'detail.readStatus': 'Sudah Dibaca',
     'detail.lastReadBadge': 'Terakhir Dibaca',
 
@@ -701,8 +700,7 @@ export const translations: Translations = {
     'home.resumeViewDesc': 'Most recently viewed comic on KomikinAja.',
     'home.viewDetail': 'Comic Details',
     'home.chapterShort': 'Ch. {chapter}',
-
-    'detail.continueChapter': 'Continue Chapter {chapter}',
+    'home.progressLabel': 'Reading progress',
     'detail.readStatus': 'Read',
     'detail.lastReadBadge': 'Last Read',
 

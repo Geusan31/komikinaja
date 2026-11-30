@@ -11,7 +11,6 @@ import { getPersonalizedRecommendations } from '../services/recommend';
 import { listHistory, type HistoryEntry } from '../services/history';
 import { listPublishedComics, type CreatorComic } from '../services/creatorComics';
 import { useLanguage } from '../context/LanguageContext';
-import { useAuth } from '../context/AuthContext';
 import type { Comic } from '../types/comic';
 
 interface SectionState {
@@ -29,13 +28,17 @@ interface HeroSlide {
   ctaLabel: string;
   isContinue: boolean;
   detailUrl?: string;
+  progress?: number;
+  chapterNumber?: number | null;
+  rating?: number | null;
+  views?: number | null;
+  isCreatorWork?: boolean;
 }
 
 const emptySection: SectionState = { mangas: [], loading: true, error: false };
 
 export const Home: React.FC = () => {
   const { t } = useLanguage();
-  const { user } = useAuth();
   const [rekomendasi, setRekomendasi] = useState<SectionState>(emptySection);
   const [terakhirUpdate, setTerakhirUpdate] = useState<SectionState>(emptySection);
   const [shounen, setShounen] = useState<SectionState>(emptySection);
@@ -66,10 +69,38 @@ export const Home: React.FC = () => {
       ctaLabel: b.ctaLabel || fallbackCta,
     }));
 
-    if (history.length === 0) return secondary;
+    // Fallback hero: promosikan karya kreator bila tidak ada riwayat baca
+    if (history.length === 0) {
+      if (creatorWorks.length > 0) {
+        const cw = creatorWorks[0];
+        const creatorSlide: HeroSlide = {
+          id: `creator-${cw.id}`,
+          title: cw.title,
+          description: cw.description || t('home.creatorWorks'),
+          cover: cw.coverUrl || 'https://placehold.co/400x600',
+          url: `/comic/${cw.id}`,
+          ctaLabel: t('home.viewDetail'),
+          isContinue: false,
+          isCreatorWork: true,
+        };
+        return [creatorSlide, ...secondary];
+      }
+      return secondary;
+    }
 
     const latest = history[0];
     const hasChapter = latest.lastChapterNumber !== null;
+    // Progres % komik dari pembacaan terakhir (disimpan ReadingMode), 0-100
+    let progress: number | undefined;
+    try {
+      const raw = window.localStorage.getItem(`komikinaja_progress_${latest.comicId}`);
+      if (raw) {
+        const n = Number(raw);
+        if (Number.isFinite(n) && n > 0) progress = Math.min(100, Math.round(n));
+      }
+    } catch {
+      // ignore
+    }
     const continueSlide: HeroSlide = {
       id: `continue-${latest.comicId}`,
       title: latest.title,
@@ -87,11 +118,13 @@ export const Home: React.FC = () => {
         ? t('home.resumeChapter', { chapter: latest.lastChapterNumber as number })
         : t('home.continueReading'),
       isContinue: true,
+      progress,
+      chapterNumber: latest.lastChapterNumber,
       detailUrl: hasChapter ? `/comic/${latest.comicId}` : undefined,
     };
 
     return [continueSlide, ...secondary];
-  }, [history, topBanners, t]);
+  }, [history, topBanners, t, creatorWorks]);
 
   const activeBannerIdx = currentBanner < heroSlides.length ? currentBanner : 0;
   const activeSlide = heroSlides[activeBannerIdx];
@@ -141,6 +174,8 @@ export const Home: React.FC = () => {
           url: `/comic/${manga.mal_id}`,
           ctaLabel: '',
           isContinue: false,
+          rating: typeof manga.score === 'number' ? manga.score : null,
+          views: typeof manga.members === 'number' ? manga.members : null,
         }));
         setTopBanners(dynamicBanners);
       }
@@ -169,9 +204,8 @@ export const Home: React.FC = () => {
     }
   };
 
-  // Ambil riwayat baca untuk Dynamic Hero Banner & section "Lanjutkan membaca".
+  // Ambil riwayat baca untuk Dynamic Hero Banner & section "Lanjutkan membaca" (termasuk tamu via localStorage).
   useEffect(() => {
-    if (!user) return;
     let cancelled = false;
     listHistory(6).then(({ data }) => {
       if (cancelled) return;
@@ -180,7 +214,7 @@ export const Home: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [user, reloadKey]);
+  }, [reloadKey]);
 
   // Muat karya creator agar berdampingan dengan katalog Kitsu (M4).
   useEffect(() => {
@@ -217,9 +251,53 @@ export const Home: React.FC = () => {
             <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold font-heading mb-3 leading-tight drop-shadow-md text-white line-clamp-2">
               {activeSlide?.title}
             </h1>
-            <p className="text-gray-200 text-sm md:text-base mb-6 max-w-md line-clamp-2 md:line-clamp-3 drop-shadow">
+            <p className="text-gray-200 text-sm md:text-base mb-4 max-w-md line-clamp-2 md:line-clamp-3 drop-shadow">
               {activeSlide?.description}
             </p>
+
+            {/* Pill metadata (chapter/rating/views) */}
+            {(activeSlide?.isContinue || activeSlide?.rating || activeSlide?.views || activeSlide?.isCreatorWork) && (
+              <div className="flex flex-wrap items-center gap-2 mb-4">
+                {activeSlide?.isContinue && activeSlide?.chapterNumber !== null && activeSlide?.chapterNumber !== undefined && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/15 text-white text-xs font-bold border border-white/20">
+                    <BookOpen size={12} aria-hidden="true" />
+                    {t('home.chapterShort', { chapter: activeSlide.chapterNumber })}
+                  </span>
+                )}
+                {typeof activeSlide?.rating === 'number' && activeSlide.rating > 0 && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/15 text-white text-xs font-bold border border-white/20">
+                    ★ {activeSlide.rating.toFixed(1)}
+                  </span>
+                )}
+                {typeof activeSlide?.views === 'number' && activeSlide.views > 0 && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/15 text-white text-xs font-bold border border-white/20">
+                    {activeSlide.views.toLocaleString()} views
+                  </span>
+                )}
+                {activeSlide?.isCreatorWork && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-300/20 text-amber-200 text-xs font-bold border border-amber-300/30">
+                    {t('detail.creatorBadge')}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {/* Progress bar (hanya slide lanjutkan baca) */}
+            {activeSlide?.isContinue && typeof activeSlide?.progress === 'number' && activeSlide.progress > 0 && (
+              <div className="w-full max-w-md mb-5">
+                <div className="flex items-center justify-between text-xs text-gray-200 mb-1.5">
+                  <span>{t('home.progressLabel')}</span>
+                  <span className="font-bold">{activeSlide.progress}%</span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-white/15 overflow-hidden border border-white/10">
+                  <div
+                    className="h-full bg-amber-300 transition-all duration-500"
+                    style={{ width: `${activeSlide.progress}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center gap-3">
               <Link
                 to={activeSlide?.url || '#'}

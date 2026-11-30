@@ -145,29 +145,56 @@ export const ReadingMode: React.FC = () => {
   }, [loading, loadError, isCreator, id, episode]);
 
   // Ingat posisi: simpan saat scroll (debounce) dan saat meninggalkan halaman.
+  // Juga simpan progres % komik (berdasarkan chapter + scroll) untuk progress bar hero Beranda.
   useEffect(() => {
     if (!isCreator || !id || !episode) return;
     const key = posKey(id, episode);
+    const progressKey = `komikinaja_progress_${id}`;
     let timeout: number | undefined;
+    const computeProgress = () => {
+      const cn = Number(episode);
+      const chapterIndex = chapters.findIndex((c) => c.number === cn);
+      if (chapterIndex < 0 || chapters.length === 0) return null;
+      const doc = document.documentElement;
+      const scrollable = doc.scrollHeight - window.innerHeight;
+      const scrollPct = scrollable > 0 ? Math.min(1, Math.max(0, window.scrollY / scrollable)) : 0;
+      const pct = ((chapterIndex + scrollPct) / chapters.length) * 100;
+      return Math.round(pct);
+    };
     const save = () => {
       window.clearTimeout(timeout);
       timeout = window.setTimeout(() => {
         window.localStorage.setItem(key, String(window.scrollY));
+        const p = computeProgress();
+        if (p !== null) {
+          const prev = Number(window.localStorage.getItem(progressKey) ?? '0');
+          if (!Number.isFinite(prev) || p > prev) {
+            window.localStorage.setItem(progressKey, String(p));
+          }
+        }
       }, 200);
     };
-    const saveNow = () => window.localStorage.setItem(key, String(window.scrollY));
+    const saveNow = () => {
+      window.localStorage.setItem(key, String(window.scrollY));
+      const p = computeProgress();
+      if (p !== null) {
+        const prev = Number(window.localStorage.getItem(progressKey) ?? '0');
+        if (!Number.isFinite(prev) || p > prev) {
+          window.localStorage.setItem(progressKey, String(p));
+        }
+      }
+    };
     window.addEventListener('scroll', save, { passive: true });
     window.addEventListener('beforeunload', saveNow);
     return () => {
       window.removeEventListener('scroll', save);
       window.removeEventListener('beforeunload', saveNow);
-      window.localStorage.setItem(key, String(window.scrollY));
+      saveNow();
     };
-  }, [isCreator, id, episode]);
+  }, [isCreator, id, episode, chapters]);
 
-  // Auto-dimming tombol melayang bila tidak disentuh > 3 detik di mode gelap
+  // Auto-dimming tombol melayang bila tidak disentuh > 3 detik (berlaku di light & dark)
   useEffect(() => {
-    if (!isDark) return;
     let dimTimer = window.setTimeout(() => setIsIdle(true), 3000);
 
     const wake = () => {
@@ -190,7 +217,7 @@ export const ReadingMode: React.FC = () => {
       window.removeEventListener('keydown', wake);
       window.removeEventListener('scroll', wake);
     };
-  }, [isDark]);
+  }, []);
 
   // Tutup bottom sheet dengan tombol Escape
   useEffect(() => {
@@ -202,7 +229,7 @@ export const ReadingMode: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showSettings]);
 
-  const controlsDimmed = isDark && isIdle && !showSettings;
+  const controlsDimmed = isIdle && !showSettings;
 
   const currentNumber = Number(episode);
   const chapterIndex = chapters.findIndex((c) => c.number === currentNumber);
@@ -265,12 +292,12 @@ export const ReadingMode: React.FC = () => {
   const pageBackgroundClass = isDark
     ? darkIntensity === 'amoled'
       ? 'bg-black'
-      : 'bg-[#14161D]'
-    : 'bg-background';
+      : 'bg-[#141B2D]'
+    : 'bg-white';
 
   const floatingBtnClass = isDark
-    ? 'bg-[#1E222D]/95 text-[#F3F0EA] border-white/25 hover:bg-[#2A3040]'
-    : 'bg-[#1F2544]/92 text-white border-[#1F2544] hover:bg-[#161A30]';
+    ? 'bg-[#1E222D]/95 text-[#F3F0EA] border-white/30 hover:bg-[#2A3040]'
+    : 'bg-[#1F2544]/92 text-white border-[#1F2544]/30 hover:bg-[#161A30]';
 
   return (
     <div className={`min-h-screen flex flex-col relative ${pageBackgroundClass}`}>
@@ -497,36 +524,34 @@ export const ReadingMode: React.FC = () => {
             )}
           </nav>
 
-          {/* Curved Ergonomic Thumb-Zone Floating Buttons (>= 48x48 px, auto-dimming > 3s saat gelap) */}
-          {prevChapter && (
-            <button
-              type="button"
-              onClick={() => handleGoToChapter(prevChapter.number)}
-              onFocus={() => setIsIdle(false)}
-              aria-label={`${t('read.prevChapter')} (${t('read.prevShort', { chapter: prevChapter.number })})`}
-              className={`fixed left-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 min-w-12 min-h-12 px-4 py-3 rounded-r-full rounded-l-2xl border backdrop-blur-md shadow-xl flex items-center gap-1.5 text-sm font-bold cursor-pointer transition-all duration-500 ${floatingBtnClass} ${
-                controlsDimmed ? 'opacity-30' : 'opacity-100'
-              }`}
-            >
-              <ChevronLeft size={20} aria-hidden="true" />
-              <span>{t('read.prevShort', { chapter: prevChapter.number })}</span>
-            </button>
-          )}
+          {/* Curved Ergonomic Thumb-Zone Floating Buttons (>= 52x52 px, auto-dimming > 3s) */}
+          <button
+            type="button"
+            onClick={() => prevChapter && handleGoToChapter(prevChapter.number)}
+            onFocus={() => setIsIdle(false)}
+            disabled={!prevChapter}
+            aria-label={prevChapter ? `${t('read.prevChapter')} (${t('read.prevShort', { chapter: prevChapter.number })})` : t('read.prevChapter')}
+            className={`fixed left-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 min-w-[52px] min-h-[52px] px-4 py-3 rounded-r-full rounded-l-2xl border backdrop-blur-md shadow-xl flex items-center gap-1.5 text-sm font-bold transition-all duration-500 ${floatingBtnClass} ${
+              controlsDimmed ? 'opacity-30' : 'opacity-100'
+            } ${!prevChapter ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}`}
+          >
+            <ChevronLeft size={20} aria-hidden="true" />
+            <span>{prevChapter ? t('read.prevShort', { chapter: prevChapter.number }) : t('read.prevChapter')}</span>
+          </button>
 
-          {nextChapter && (
-            <button
-              type="button"
-              onClick={() => handleGoToChapter(nextChapter.number)}
-              onFocus={() => setIsIdle(false)}
-              aria-label={`${t('read.nextChapter')} (${t('read.nextShort', { chapter: nextChapter.number })})`}
-              className={`fixed right-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 min-w-12 min-h-12 px-4 py-3 rounded-l-full rounded-r-2xl border backdrop-blur-md shadow-xl flex items-center gap-1.5 text-sm font-bold cursor-pointer transition-all duration-500 ${floatingBtnClass} ${
-                controlsDimmed ? 'opacity-30' : 'opacity-100'
-              }`}
-            >
-              <span>{t('read.nextShort', { chapter: nextChapter.number })}</span>
-              <ChevronRight size={20} aria-hidden="true" />
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => nextChapter && handleGoToChapter(nextChapter.number)}
+            onFocus={() => setIsIdle(false)}
+            disabled={!nextChapter}
+            aria-label={nextChapter ? `${t('read.nextChapter')} (${t('read.nextShort', { chapter: nextChapter.number })})` : t('read.nextChapter')}
+            className={`fixed right-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 min-w-[52px] min-h-[52px] px-4 py-3 rounded-l-full rounded-r-2xl border backdrop-blur-md shadow-xl flex items-center gap-1.5 text-sm font-bold transition-all duration-500 ${floatingBtnClass} ${
+              controlsDimmed ? 'opacity-30' : 'opacity-100'
+            } ${!nextChapter ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}`}
+          >
+            <span>{nextChapter ? t('read.nextShort', { chapter: nextChapter.number }) : t('read.nextChapter')}</span>
+            <ChevronRight size={20} aria-hidden="true" />
+          </button>
         </main>
       )}
 
@@ -605,7 +630,7 @@ export const ReadingMode: React.FC = () => {
               <div className="grid grid-cols-2 gap-2.5">
                 {(
                   [
-                    { key: 'gray', label: t('theme.darkGray'), swatch: 'bg-[#14161D]' },
+                    { key: 'gray', label: t('theme.darkGray'), swatch: 'bg-[#141B2D]' },
                     { key: 'amoled', label: t('theme.amoled'), swatch: 'bg-black' },
                   ] as { key: DarkIntensity; label: string; swatch: string }[]
                 ).map((item) => {

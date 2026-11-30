@@ -35,6 +35,12 @@ const getInitialMode = (): ThemeMode => {
   return 'auto';
 };
 
+/** Deteksi preferensi warna sistem (prefers-color-scheme). */
+const systemPrefersDark = (): boolean => {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+};
+
 const getInitialIntensity = (): DarkIntensity => {
   if (typeof window === 'undefined') return 'gray';
   const stored = window.localStorage.getItem(INTENSITY_STORAGE_KEY);
@@ -57,9 +63,14 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   const [mode, setMode] = useState<ThemeMode>(getInitialMode);
   const [darkIntensity, setDarkIntensity] = useState<DarkIntensity>(getInitialIntensity);
   const [autoNight, setAutoNight] = useState<boolean>(() => isNightTime());
+  const [systemDark, setSystemDark] = useState<boolean>(() => systemPrefersDark());
 
   const resolvedTheme: ResolvedTheme =
-    mode === 'auto' ? (autoNight ? 'dark' : 'light') : mode;
+    mode === 'auto'
+      ? (autoNight || systemDark ? 'dark' : 'light')
+      : mode === 'dark'
+        ? 'dark'
+        : 'light';
 
   // Perbarui deteksi waktu lokal tiap menit saat mode otomatis aktif
   useEffect(() => {
@@ -69,6 +80,15 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     }, 60_000);
     return () => window.clearInterval(timer);
   }, [mode]);
+
+  // Dengarkan perubahan preferensi warna sistem
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const handler = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    mq.addEventListener('change', handler);
+    return () => mq.removeEventListener('change', handler);
+  }, []);
 
   // Sinkronkan atribut DOM dan localStorage agar seluruh aplikasi mengikuti tema aktif
   useEffect(() => {
