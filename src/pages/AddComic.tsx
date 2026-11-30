@@ -444,7 +444,7 @@ export const AddComic: React.FC = () => {
                 <input
                   id="pages"
                   type="file"
-                  accept="image/*"
+                  accept="image/*,.pdf"
                   multiple
                   onChange={handlePagesChange}
                   className="block w-full text-sm text-ink-muted file:mr-4 file:py-2.5 file:px-4 file:rounded-lg file:border-0 file:bg-primary file:text-white file:font-bold hover:file:bg-primary-hover file:cursor-pointer"

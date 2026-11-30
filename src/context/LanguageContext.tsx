@@ -214,7 +214,7 @@ export const translations: Translations = {
     'addComic.chapterTitle': 'Judul Chapter (opsional)',
     'addComic.pageFiles': 'Gambar Halaman',
     'addComic.pageOrderHint':
-      'Pilih beberapa gambar sekaligus. Urutan sesuai nama file — beri awalan angka (01, 02, ...) agar urutan benar.',
+      'Pilih gambar halaman atau file PDF (bisa lebih dari satu). Urutan sesuai nama file — beri awalan angka (01, 02, ...). PDF akan dirender menjadi halaman & disimpan sebagai unduhan.',
     'addComic.addChapter': 'Tambah Chapter',
     'addComic.created': 'Komik tersimpan! Sekarang tambahkan chapter.',
     'addComic.successChapter': 'Chapter berhasil ditambahkan.',
@@ -570,7 +570,7 @@ export const translations: Translations = {
     'addComic.chapterTitle': 'Chapter Title (optional)',
     'addComic.pageFiles': 'Page Images',
     'addComic.pageOrderHint':
-      'Select multiple images at once. Order follows the filename — add a number prefix (01, 02, ...) to keep the correct order.',
+      'Select page images or PDF files (more than one allowed). Order follows the filename — add a number prefix (01, 02, ...). PDFs are rendered to pages & also saved as a download.',
     'addComic.addChapter': 'Add Chapter',
     'addComic.created': 'Comic saved! Now add chapters.',
     'addComic.successChapter': 'Chapter added successfully.',

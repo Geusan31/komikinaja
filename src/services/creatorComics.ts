@@ -76,7 +76,71 @@ const uploadToStorage = async (userId: string, folder: string, file: File): Prom
 const publicUrl = (path: string): string =>
   supabase!.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
 
-/** Generate PDF dari daftar gambar halaman (client-side, jsPDF). */
+const isImageFile = (file: File): boolean =>
+  file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name);
+
+const isPdfFile = (file: File): boolean =>
+  file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+
+const renderPdfToImages = async (pdfFile: File): Promise<File[]> => {
+  const pdfjsLib = await import('pdfjs-dist');
+  // Worker via Vite URL (lazy, hanya saat ada PDF).
+  if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
+    try {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
+        'pdfjs-dist/build/pdf.worker.min.mjs',
+        import.meta.url,
+      ).toString();
+    } catch {
+      /* fallback tanpa worker */
+    }
+  }
+
+  const loadingTask = pdfjsLib.getDocument({ data: await pdfFile.arrayBuffer() });
+  const pdf = await loadingTask.promise;
+  const out: File[] = [];
+  for (let p = 1; p <= pdf.numPages; p++) {
+    const page = await pdf.getPage(p);
+    const baseViewport = page.getViewport({ scale: 1 });
+    const scale = Math.min(1, 2000 / Math.max(baseViewport.width, baseViewport.height));
+    const renderScale = Math.max(1, scale * 1.5); // kualitas teks lebih tajam
+    const viewport = page.getViewport({ scale: renderScale });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas tidak tersedia.');
+    await page.render({ canvasContext: ctx, canvas, viewport }).promise;
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (b) => (b ? resolve(b) : reject(new Error('Gagal render halaman PDF.'))),
+        'image/jpeg',
+        0.9,
+      );
+    });
+    out.push(new File([blob], `${pdfFile.name.replace(/\.pdf$/i, '')}-p${p}.jpg`, { type: 'image/jpeg' }));
+  }
+  return out;
+};
+
+const normalizePageFiles = async (
+  files: File[],
+): Promise<{ images: File[]; singlePdf: File | null }> => {
+  const images: File[] = [];
+  const pdfs = files.filter(isPdfFile);
+  const singlePdf = files.length === 1 && pdfs.length === 1 ? files[0] : null;
+  for (const file of files) {
+    if (isPdfFile(file)) {
+      const rendered = await renderPdfToImages(file);
+      images.push(...rendered);
+    } else if (isImageFile(file)) {
+      images.push(file);
+    } else {
+      throw new Error(`File halaman harus berupa gambar atau PDF: ${file.name}`);
+    }
+  }
+  return { images, singlePdf };
+};
 const MAX_DIM = 2000;
 const generateChapterPdf = async (files: File[]): Promise<File | null> => {
   if (files.length === 0) return null;
@@ -388,6 +452,18 @@ export const addChapter = async (
   const userId = userData.user?.id;
   if (!userId) return { error: 'Harus login sebagai author.' };
 
+  // Normalisasi: gambar langsung, PDF dirender jadi gambar.
+  let images: File[];
+  let singlePdf: File | null;
+  try {
+    const normalized = await normalizePageFiles(input.pageFiles);
+    images = normalized.images;
+    singlePdf = normalized.singlePdf;
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : 'Gagal memproses file halaman.' };
+  }
+  if (images.length === 0) return { error: 'Pilih minimal satu gambar halaman.' };
+
   const { data: chapterRow, error: chapterErr } = await supabase
     .from('chapters')
     .insert({
@@ -402,11 +478,11 @@ export const addChapter = async (
   if (chapterErr) return { error: chapterErr.message };
   const chapterId = chapterRow.id as string;
 
-  // Unggah semua halaman, urutkan sesuai urutan berkas yang dipilih.
+  // Unggah semua halaman (gambar), urutkan sesuai urutan berkas yang dipilih.
   try {
     const rows: { chapter_id: string; page_number: number; image_path: string }[] = [];
-    for (let i = 0; i < input.pageFiles.length; i++) {
-      const path = await uploadToStorage(userId, 'pages', input.pageFiles[i]);
+    for (let i = 0; i < images.length; i++) {
+      const path = await uploadToStorage(userId, 'pages', images[i]);
       rows.push({ chapter_id: chapterId, page_number: i + 1, image_path: path });
     }
     const { error: pagesErr } = await supabase.from('chapter_pages').insert(rows);
@@ -415,10 +491,15 @@ export const addChapter = async (
     return { error: e instanceof Error ? e.message : 'Gagal unggah halaman.' };
   }
 
-  // Generate PDF dari gambar halaman (otomatis) — non-fatal bila gagal.
+  // PDF chapter: pakai PDF asli bila input tunggal PDF, selain itu generate dari gambar.
   let pdfError: string | null = null;
   try {
-    const pdfFile = await generateChapterPdf(input.pageFiles);
+    let pdfFile: File | null = null;
+    if (singlePdf) {
+      pdfFile = singlePdf;
+    } else {
+      pdfFile = await generateChapterPdf(images);
+    }
     if (pdfFile) {
       const path = await uploadToStorage(userId, 'pdfs', pdfFile);
       const { error: updErr } = await supabase
