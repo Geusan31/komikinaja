@@ -483,6 +483,12 @@ export const ReadingMode: React.FC = () => {
                     alt={`${t('read.chapterLabel')} ${episode} — ${i + 1}`}
                     loading={i === 0 ? 'eager' : 'lazy'}
                     draggable={false}
+                    onError={(e) => {
+                      const img = e.currentTarget as HTMLImageElement;
+                      img.onerror = null;
+                      img.src = 'https://placehold.co/800x1200/EAE3D2/1F2544/png?text=Gambar+tidak+dimuat';
+                      img.alt = t('read.imageError');
+                    }}
                     className="w-full h-auto select-none"
                   />
                 ))}

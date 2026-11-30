@@ -6,6 +6,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useTheme, type DarkIntensity, type ThemeMode } from '../context/ThemeContext';
 import { Button } from '../components/Button';
 import { listFavorites, type FavoriteEntry } from '../services/favorites';
+import { listFollowing } from '../services/followers';
 import { listMyComics, type CreatorComic } from '../services/creatorComics';
 import { getAuthorStats, type WorkStat } from '../services/analytics';
 
@@ -34,6 +35,10 @@ export const Profile: React.FC = () => {
   const [myComics, setMyComics] = useState<CreatorComic[]>([]);
   const [myComicsLoading, setMyComicsLoading] = useState(true);
   const [myComicsError, setMyComicsError] = useState(false);
+
+  // Kreator yang diikuti (tab KREATOR, pembaca).
+  const [followedAuthors, setFollowedAuthors] = useState<{ authorId: string; username: string }[]>([]);
+  const [followedLoading, setFollowedLoading] = useState(false);
 
   // Statistik karya author (A2) — tab ANALITIK.
   const [statWorks, setStatWorks] = useState<WorkStat[]>([]);
@@ -108,6 +113,18 @@ export const Profile: React.FC = () => {
     });
     return () => { cancelled = true; };
   }, [activeTab, user]);
+
+  // Muat kreator yang diikuti saat tab KREATOR dibuka (pembaca).
+  useEffect(() => {
+    if (isAuthor || activeTab !== 'KREATOR') return;
+    let cancelled = false;
+    listFollowing().then((data) => {
+      if (cancelled) return;
+      setFollowedAuthors(data);
+      setFollowedLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [activeTab, isAuthor]);
 
   const showMainTab = () => {
     if (!isAuthor) setFavLoading(true);
@@ -198,6 +215,20 @@ export const Profile: React.FC = () => {
             >
               {t('profile.account')}
             </button>
+            {!isAuthor && (
+              <button
+                onClick={() => { setFollowedLoading(true); setActiveTab('KREATOR'); }}
+                aria-pressed={activeTab === 'KREATOR'}
+                className={`pb-4 font-bold text-sm tracking-widest uppercase transition-colors flex items-center gap-1.5 whitespace-nowrap ${
+                  activeTab === 'KREATOR'
+                    ? 'text-ink border-b-4 border-primary'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                <Users size={15} aria-hidden="true" />
+                Kreator Diikuti
+              </button>
+            )}
             <button
               onClick={() => { setCommunityLoading(true); setActiveTab('KOMUNITAS'); }}
               aria-pressed={activeTab === 'KOMUNITAS'}
@@ -618,6 +649,44 @@ export const Profile: React.FC = () => {
                   ))}
                 </div>
               )}
+            </div>
+          )
+        ) : activeTab === 'KREATOR' ? (
+          /* Tab KREATOR — daftar author yang diikuti (pembaca) */
+          followedLoading ? (
+            <div className="flex flex-col gap-3">
+              {[1, 2, 3].map(i => (
+                <div key={i} className="h-16 bg-surface rounded-xl border border-primary/10 animate-pulse" />
+              ))}
+            </div>
+          ) : followedAuthors.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-16 gap-3 text-center bg-surface/50 rounded-xl border border-primary/10 p-8">
+              <div className="w-14 h-14 rounded-xl bg-primary/10 flex items-center justify-center">
+                <Users size={24} className="text-primary" aria-hidden="true" />
+              </div>
+              <h3 className="text-lg font-heading font-bold text-primary">Belum mengikuti kreator</h3>
+              <p className="text-xs text-gray-600 max-w-sm">
+                Ikuti kreator dari halaman komik untuk melihat mereka di sini.
+              </p>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {followedAuthors.map((a) => (
+                <Link
+                  key={a.authorId}
+                  to={`/creator/${a.authorId}`}
+                  className="flex items-center gap-4 bg-surface hover:bg-surface/90 border border-primary/15 rounded-xl p-4 transition-colors group shadow-sm"
+                >
+                  <div className="w-11 h-11 rounded-full bg-primary/10 border border-primary/20 shrink-0 flex items-center justify-center">
+                    <span className="text-primary font-heading font-bold text-sm">{a.username.charAt(0).toUpperCase()}</span>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="font-heading font-bold text-sm text-primary group-hover:underline truncate">{a.username}</p>
+                    <p className="text-xs text-gray-600 mt-0.5">Kreator</p>
+                  </div>
+                  <span className="text-xs font-semibold text-primary/50 group-hover:text-primary transition-colors">→</span>
+                </Link>
+              ))}
             </div>
           )
         ) : isAuthor ? (

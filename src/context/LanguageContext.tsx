@@ -49,6 +49,11 @@ export const translations: Translations = {
     'category.sortPopular': 'Popularitas',
     'category.sortRating': 'Rating Tertinggi',
     'category.sortDate': 'Tanggal Terbaru',
+    'category.statusAll': 'Semua Status',
+    'category.statusPublishing': 'Ongoing',
+    'category.statusFinished': 'Tamat',
+    'category.statusHiatus': 'Hiatus',
+    'category.statusCancelled': 'Dibatalkan',
     'category.notFound': "'{query}' Tidak Ditemukan",
 
     'trending.title': 'Komik dengan Rating Tertinggi',
@@ -97,6 +102,7 @@ export const translations: Translations = {
     'read.prevChapter': 'Chapter Sebelumnya',
     'read.nextChapter': 'Chapter Berikutnya',
     'read.noPages': 'Chapter ini belum punya halaman.',
+    'read.imageError': 'Gambar tidak dimuat.',
     'read.noPagesDesc': 'Author belum mengunggah gambar untuk chapter ini.',
 
     'profile.comic': 'Komik',
@@ -399,6 +405,11 @@ export const translations: Translations = {
     'category.sortPopular': 'Popularity',
     'category.sortRating': 'Highest Rating',
     'category.sortDate': 'Newest',
+    'category.statusAll': 'All Status',
+    'category.statusPublishing': 'Ongoing',
+    'category.statusFinished': 'Finished',
+    'category.statusHiatus': 'Hiatus',
+    'category.statusCancelled': 'Cancelled',
     'category.notFound': "'{query}' Not Found",
 
     'trending.title': 'Highest Rated Comics',
@@ -447,6 +458,7 @@ export const translations: Translations = {
     'read.prevChapter': 'Previous chapter',
     'read.nextChapter': 'Next chapter',
     'read.noPages': 'This chapter has no pages yet.',
+    'read.imageError': 'Image failed to load.',
     'read.noPagesDesc': 'The author has not uploaded images for this chapter yet.',
 
     'profile.comic': 'Comics',
