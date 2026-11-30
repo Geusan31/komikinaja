@@ -77,45 +77,73 @@ const publicUrl = (path: string): string =>
   supabase!.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
 
 /** Generate PDF dari daftar gambar halaman (client-side, jsPDF). */
+const MAX_DIM = 2000;
 const generateChapterPdf = async (files: File[]): Promise<File | null> => {
   if (files.length === 0) return null;
   const { jsPDF } = await import('jspdf');
 
-  // Baca semua gambar untuk mendapatkan dimensi & data URL.
-  const images: { dataUrl: string; width: number; height: number; type: string }[] = [];
+  const images: { dataUrl: string; width: number; height: number }[] = [];
   for (const file of files) {
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const r = new FileReader();
-      r.onload = () => resolve(r.result as string);
-      r.onerror = () => reject(r.error ?? new Error('Gagal membaca gambar.'));
-      r.readAsDataURL(file);
-    });
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const i = new Image();
-      i.onload = () => resolve(i);
-      i.onerror = () => reject(new Error('Gagal memuat gambar.'));
-      i.src = dataUrl;
-    });
-    const type = file.type && file.type.startsWith('image/') ? file.type : 'image/jpeg';
-    images.push({ dataUrl, width: img.naturalWidth, height: img.naturalHeight, type });
+    try {
+      // Decode native (lebih hemat memori & hormati orientasi).
+      let bitmap: ImageBitmap | null = null;
+      if (typeof createImageBitmap === 'function') {
+        try {
+          bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+        } catch {
+          bitmap = null;
+        }
+      }
+      let source: CanvasImageSource;
+      if (bitmap) {
+        source = bitmap;
+      } else {
+        const url = URL.createObjectURL(file);
+        try {
+          source = await new Promise<HTMLImageElement>((resolve, reject) => {
+            const i = new Image();
+            i.onload = () => resolve(i);
+            i.onerror = () => reject(new Error(`Gagal memuat gambar: ${file.name}`));
+            i.src = url;
+          });
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      }
+
+      // Downscale ke maks MAX_DIM sisi panjang → PDF ringan.
+      const sw = (source as { width: number }).width;
+      const sh = (source as { height: number }).height;
+      const scale = Math.min(1, MAX_DIM / Math.max(sw, sh));
+      const w = Math.max(1, Math.round(sw * scale));
+      const h = Math.max(1, Math.round(sh * scale));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas tidak tersedia.');
+      ctx.drawImage(source, 0, 0, w, h);
+      if (bitmap) bitmap.close();
+
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+      images.push({ dataUrl, width: w, height: h });
+    } catch (e) {
+      throw new Error(e instanceof Error ? e.message : `Gagal memuat gambar: ${file.name}`, { cause: e });
+    }
   }
 
-  // jsPDF multi-halaman: ukuran halaman mengikuti dimensi gambar.
   const first = images[0];
   const doc = new jsPDF({
     orientation: first.width >= first.height ? 'l' : 'p',
     unit: 'px',
     format: [first.width, first.height],
   });
-  const addImg = (d: typeof doc, im: typeof images[number]) => {
-    const fmt = im.type.includes('png') ? 'PNG' : 'JPEG';
-    d.addImage(im.dataUrl, fmt, 0, 0, im.width, im.height);
-  };
-  addImg(doc, first);
+  doc.addImage(first.dataUrl, 'JPEG', 0, 0, first.width, first.height);
   for (let i = 1; i < images.length; i++) {
     const im = images[i];
     doc.addPage([im.width, im.height], im.width >= im.height ? 'l' : 'p');
-    addImg(doc, im);
+    doc.addImage(im.dataUrl, 'JPEG', 0, 0, im.width, im.height);
   }
 
   const blob = doc.output('blob');

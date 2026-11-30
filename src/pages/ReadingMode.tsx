@@ -496,39 +496,12 @@ export const ReadingMode: React.FC = () => {
             </div>
           )}
 
-          {/* Navigasi chapter di bawah konten (kontras aman WCAG AA di Light/Dark/AMOLED) */}
-          <nav
-            aria-label={t('detail.chapters')}
-            className="w-full max-w-3xl mx-auto px-4 py-8 flex items-center justify-between gap-4"
-          >
-            {prevChapter ? (
-              <Button
-                variant="secondary"
-                size="md"
-                onClick={() => handleGoToChapter(prevChapter.number)}
-                className="min-h-12"
-              >
-                <ChevronLeft size={18} aria-hidden="true" /> {t('read.prevChapter')}
-              </Button>
-            ) : (
-              <span />
-            )}
+          {/* Counter chapter (nav prev/next via tombol thumb-zone) */}
+          <div className="w-full max-w-3xl mx-auto px-4 py-8 flex justify-center">
             <span className="text-sm font-semibold text-ink-muted">
               {chapterIndex >= 0 ? `${chapterIndex + 1} / ${chapters.length}` : ''}
             </span>
-            {nextChapter ? (
-              <Button
-                variant="primary"
-                size="md"
-                onClick={() => handleGoToChapter(nextChapter.number)}
-                className="min-h-12"
-              >
-                {t('read.nextChapter')} <ChevronRight size={18} aria-hidden="true" />
-              </Button>
-            ) : (
-              <span />
-            )}
-          </nav>
+          </div>
 
           {/* Curved Ergonomic Thumb-Zone Floating Buttons (>= 52x52 px, auto-dimming > 3s) */}
           <button
