@@ -76,6 +76,8 @@ const uploadToStorage = async (userId: string, folder: string, file: File): Prom
 const publicUrl = (path: string): string =>
   supabase!.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
 
+const MAX_PDF_BYTES = 50 * 1024 * 1024;
+
 const isImageFile = (file: File): boolean =>
   file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name);
 
@@ -131,6 +133,9 @@ const normalizePageFiles = async (
   const singlePdf = files.length === 1 && pdfs.length === 1 ? files[0] : null;
   for (const file of files) {
     if (isPdfFile(file)) {
+      if (file.size > MAX_PDF_BYTES) {
+        throw new Error(`Ukuran PDF melebihi 50 MB: ${file.name}`);
+      }
       const rendered = await renderPdfToImages(file);
       images.push(...rendered);
     } else if (isImageFile(file)) {

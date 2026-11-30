@@ -12,8 +12,8 @@ dist
 dist-ssr
 *.local
 
-# Environment — jangan commit kredensial Supabase
-.env
+# Dokumen lokal (catatan operasional, tidak di-push)
+docs/
 .env.*
 !.env.example
 
