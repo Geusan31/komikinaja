@@ -150,6 +150,7 @@ export const fetchManga = async (
   limit = 20,
   genreId = '',
   sortOrder = '-userCount',
+  status = '',
 ): Promise<PaginatedComics> => {
   try {
     const actualLimit = Math.min(limit, 20);
@@ -161,6 +162,9 @@ export const fetchManga = async (
     }
     if (genreId) {
       url += `&filter[categories]=${genreId}`;
+    }
+    if (status) {
+      url += `&filter[status]=${encodeURIComponent(status)}`;
     }
 
     const data = await fetchWithRetry<KitsuListResponse>(url);

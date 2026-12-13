@@ -6,189 +6,118 @@ import type {
   CommunityType,
 } from '../types/community';
 
-const LOCAL_COMMUNITIES_KEY = 'komikinaja_demo_communities';
-const LOCAL_POSTS_KEY = 'komikinaja_demo_posts';
-const LOCAL_COMMENTS_KEY = 'komikinaja_demo_comments';
-const LOCAL_MEMBERSHIP_KEY = 'komikinaja_demo_memberships';
+const isUuid = (v: string): boolean =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 
-// Data bawaan awal agar komunitas langsung hidup dan bisa dites
-const DEFAULT_COMMUNITIES: Community[] = [
-  {
-    id: 'comm-creator-si-juki',
-    type: 'creator',
-    targetId: 'author-juki',
-    name: 'Official Faza Meonk & Si Juki',
-    description: 'Komunitas resmi pembaca & penggemar karya Faza Meonk. Berbagi bocoran chapter, obrolan santai, dan update terbaru!',
-    rules: '1. Saling menghormati sesama member. 2. Gunakan tag spoiler untuk bocoran cerita. 3. Dilarang spam atau promosi tanpa izin.',
-    avatarUrl: 'https://placehold.co/150x150/1F2544/FFFFFF/png?text=SJ',
-    coverUrl: 'https://placehold.co/800x300/1F2544/EAE3D2/png?text=Si+Juki+Universe',
-    creatorId: 'author-juki',
-    memberCount: 342,
-    postCount: 18,
-    createdAt: new Date(Date.now() - 86400000 * 7).toISOString(),
-  },
-  {
-    id: 'comm-comic-solo-leveling',
-    type: 'comic',
-    targetId: '121496', // Kitsu ID contoh Solo Leveling
-    name: 'Solo Leveling Community ID',
-    description: 'Ruang diskusi seru para hunter tentang Sung Jin-woo, Shadow Army, dan Monarch!',
-    rules: '1. Tandai spoiler untuk chapter terbaru. 2. Jaga sportivitas saat adu teori. 3. SFW only.',
-    avatarUrl: 'https://placehold.co/150x150/1F2544/FFFFFF/png?text=SL',
-    coverUrl: 'https://placehold.co/800x300/1F2544/EAE3D2/png?text=Solo+Leveling+Discussions',
-    creatorId: null,
-    memberCount: 890,
-    postCount: 45,
-    createdAt: new Date(Date.now() - 86400000 * 14).toISOString(),
-  },
-  {
-    id: 'comm-creator-garudayana',
-    type: 'creator',
-    targetId: 'author-isma',
-    name: 'Garudayana Official Guild',
-    description: 'Wadah berkumpulnya pejuang wayang futuristik & pembaca Garudayana karya Is Yuniarto.',
-    rules: '1. Hargai karya orisinal. 2. Diskusi ramah dan membangun.',
-    avatarUrl: 'https://placehold.co/150x150/1F2544/FFFFFF/png?text=GY',
-    coverUrl: 'https://placehold.co/800x300/1F2544/EAE3D2/png?text=Garudayana+Guild',
-    creatorId: 'author-isma',
-    memberCount: 215,
-    postCount: 12,
-    createdAt: new Date(Date.now() - 86400000 * 5).toISOString(),
-  },
-];
+interface CommunityRow {
+  id: string;
+  type: string;
+  target_id: string;
+  name: string;
+  description: string | null;
+  rules: string | null;
+  avatar_url: string | null;
+  cover_url: string | null;
+  creator_id: string | null;
+  created_at: string;
+}
 
-const DEFAULT_POSTS: CommunityPost[] = [
-  {
-    id: 'post-1',
-    communityId: 'comm-creator-si-juki',
-    authorId: 'author-juki',
-    authorName: 'Faza Meonk',
-    authorAvatar: 'https://placehold.co/150x150/1F2544/FFFFFF/png?text=FM',
-    title: 'Bocoran Sketsa Karakter Baru untuk Episode Depan!',
-    content: 'Halo teman-teman pembaca KomikinAja! Di chapter mendatang Juki bakal ketemu rival baru yang super kocak. Menurut kalian cocoknya namanya siapa nih? Jangan lupa dukung terus ya!',
-    isAuthorBadge: true,
-    isSpoiler: false,
-    likesCount: 54,
-    commentsCount: 8,
-    createdAt: new Date(Date.now() - 3600000 * 4).toISOString(),
-  },
-  {
-    id: 'post-2',
-    communityId: 'comm-comic-solo-leveling',
-    authorId: 'user-dimas',
-    authorName: 'Dimas Hunter',
-    authorAvatar: null,
-    title: 'Teori tentang Asal Usul Shadow Monarch!',
-    content: '[SPOILER] Buat yang udah baca sampai chapter akhir, gimana menurut kalian soal pengorbanan Ashborn saat ngasih kekuatan ke Jin-woo? Ternyata udah direncanain dari awal!',
-    isAuthorBadge: false,
-    isSpoiler: true,
-    likesCount: 32,
-    commentsCount: 14,
-    createdAt: new Date(Date.now() - 3600000 * 12).toISOString(),
-  },
-];
+const mapCommunity = (
+  row: CommunityRow,
+  memberCount: number,
+  postCount: number,
+  isMember: boolean,
+): Community => ({
+  id: row.id,
+  type: row.type as CommunityType,
+  targetId: row.target_id,
+  name: row.name,
+  description: row.description,
+  rules: row.rules,
+  avatarUrl: row.avatar_url,
+  coverUrl: row.cover_url,
+  creatorId: row.creator_id,
+  memberCount,
+  postCount,
+  isMember,
+  createdAt: row.created_at,
+});
 
-// Helper Local Storage
-const getLocalCommunities = (): Community[] => {
-  if (typeof window === 'undefined') return DEFAULT_COMMUNITIES;
-  const raw = window.localStorage.getItem(LOCAL_COMMUNITIES_KEY);
-  if (!raw) {
-    window.localStorage.setItem(LOCAL_COMMUNITIES_KEY, JSON.stringify(DEFAULT_COMMUNITIES));
-    return DEFAULT_COMMUNITIES;
-  }
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return DEFAULT_COMMUNITIES;
-  }
+const countMembers = async (communityId: string): Promise<number> => {
+  if (!supabase) return 0;
+  const { count } = await supabase
+    .from('community_members')
+    .select('id', { count: 'exact', head: true })
+    .eq('community_id', communityId);
+  return count ?? 0;
 };
 
-const saveLocalCommunities = (list: Community[]): void => {
-  if (typeof window === 'undefined') return;
-  window.localStorage.setItem(LOCAL_COMMUNITIES_KEY, JSON.stringify(list));
+const countPosts = async (communityId: string): Promise<number> => {
+  if (!supabase) return 0;
+  const { count } = await supabase
+    .from('community_posts')
+    .select('id', { count: 'exact', head: true })
+    .eq('community_id', communityId);
+  return count ?? 0;
 };
 
-const getLocalPosts = (): CommunityPost[] => {
-  if (typeof window === 'undefined') return DEFAULT_POSTS;
-  const raw = window.localStorage.getItem(LOCAL_POSTS_KEY);
-  if (!raw) {
-    window.localStorage.setItem(LOCAL_POSTS_KEY, JSON.stringify(DEFAULT_POSTS));
-    return DEFAULT_POSTS;
-  }
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return DEFAULT_POSTS;
-  }
+const getJoinedIds = async (userId: string): Promise<string[]> => {
+  if (!supabase) return [];
+  const { data } = await supabase
+    .from('community_members')
+    .select('community_id')
+    .eq('user_id', userId);
+  return (data ?? []).map((r) => r.community_id as string);
 };
 
-const saveLocalPosts = (list: CommunityPost[]): void => {
-  if (typeof window === 'undefined') return;
-  window.localStorage.setItem(LOCAL_POSTS_KEY, JSON.stringify(list));
+const isMemberOf = async (communityId: string, userId?: string): Promise<boolean> => {
+  if (!supabase || !userId) return false;
+  const { data } = await supabase
+    .from('community_members')
+    .select('id')
+    .eq('community_id', communityId)
+    .eq('user_id', userId)
+    .maybeSingle();
+  return data !== null;
 };
-
-const getLocalComments = (): CommunityComment[] => {
-  if (typeof window === 'undefined') return [];
-  const raw = window.localStorage.getItem(LOCAL_COMMENTS_KEY);
-  if (!raw) return [];
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return [];
-  }
-};
-
-const saveLocalComments = (list: CommunityComment[]): void => {
-  if (typeof window === 'undefined') return;
-  window.localStorage.setItem(LOCAL_COMMENTS_KEY, JSON.stringify(list));
-};
-
-const getMemberships = (userId: string): string[] => {
-  if (typeof window === 'undefined' || !userId) return [];
-  try {
-    const raw = window.localStorage.getItem(LOCAL_MEMBERSHIP_KEY + '_' + userId);
-    return raw ? JSON.parse(raw) : ['comm-creator-si-juki'];
-  } catch {
-    return ['comm-creator-si-juki'];
-  }
-};
-
-const saveMemberships = (userId: string, ids: string[]): void => {
-  if (typeof window === 'undefined' || !userId) return;
-  window.localStorage.setItem(LOCAL_MEMBERSHIP_KEY + '_' + userId, JSON.stringify(ids));
-};
-
-// ----------------------------------------------------------------------
-// Exported Services
-// ----------------------------------------------------------------------
 
 /** Daftar semua komunitas dengan opsi filter */
 export const listCommunities = async (
   type?: 'all' | 'creator' | 'comic',
   userId?: string,
 ): Promise<Community[]> => {
-  const all = getLocalCommunities();
-  const joinedIds = userId ? getMemberships(userId) : [];
-
-  let filtered = all;
-  if (type && type !== 'all') {
-    filtered = all.filter((c) => c.type === type);
-  }
-
-  return filtered.map((c) => ({
-    ...c,
-    isMember: joinedIds.includes(c.id),
-  }));
+  if (!supabase) return [];
+  let q = supabase.from('communities').select('*').order('created_at', { ascending: false });
+  if (type && type !== 'all') q = q.eq('type', type);
+  const { data, error } = await q;
+  if (error || !data) return [];
+  const joinedIds = userId ? await getJoinedIds(userId) : [];
+  const result = await Promise.all(
+    (data as CommunityRow[]).map(async (c) => {
+      const [mc, pc] = await Promise.all([countMembers(c.id), countPosts(c.id)]);
+      return mapCommunity(c, mc, pc, joinedIds.includes(c.id));
+    }),
+  );
+  return result;
 };
 
 /** Ambil komunitas yang diikuti pengguna */
 export const getMyCommunities = async (userId: string): Promise<Community[]> => {
-  if (!userId) return [];
-  const joinedIds = getMemberships(userId);
-  const all = getLocalCommunities();
-  return all
-    .filter((c) => joinedIds.includes(c.id))
-    .map((c) => ({ ...c, isMember: true }));
+  if (!supabase || !userId) return [];
+  const joinedIds = await getJoinedIds(userId);
+  if (joinedIds.length === 0) return [];
+  const { data, error } = await supabase
+    .from('communities')
+    .select('*')
+    .in('id', joinedIds);
+  if (error || !data) return [];
+  const result = await Promise.all(
+    (data as CommunityRow[]).map(async (c) => {
+      const [mc, pc] = await Promise.all([countMembers(c.id), countPosts(c.id)]);
+      return mapCommunity(c, mc, pc, true);
+    }),
+  );
+  return result;
 };
 
 /** Ambil detail satu komunitas */
@@ -196,15 +125,19 @@ export const getCommunityDetail = async (
   communityId: string,
   userId?: string,
 ): Promise<Community | null> => {
-  const all = getLocalCommunities();
-  const found = all.find((c) => c.id === communityId);
-  if (!found) return null;
-
-  const joinedIds = userId ? getMemberships(userId) : [];
-  return {
-    ...found,
-    isMember: joinedIds.includes(found.id),
-  };
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from('communities')
+    .select('*')
+    .eq('id', communityId)
+    .maybeSingle();
+  if (error || !data) return null;
+  const [mc, pc, member] = await Promise.all([
+    countMembers(communityId),
+    countPosts(communityId),
+    isMemberOf(communityId, userId),
+  ]);
+  return mapCommunity(data as CommunityRow, mc, pc, member);
 };
 
 /** Gabung atau keluar dari komunitas */
@@ -212,56 +145,62 @@ export const toggleJoinCommunity = async (
   communityId: string,
   userId: string,
 ): Promise<{ isMember: boolean; memberCount: number }> => {
-  const joinedIds = getMemberships(userId);
-  const isCurrentlyMember = joinedIds.includes(communityId);
-  const all = getLocalCommunities();
-  const comm = all.find((c) => c.id === communityId);
-
-  let newMemberCount = comm ? comm.memberCount : 0;
-  let newIds: string[];
-
-  if (isCurrentlyMember) {
-    newIds = joinedIds.filter((id) => id !== communityId);
-    newMemberCount = Math.max(0, newMemberCount - 1);
+  if (!supabase) return { isMember: false, memberCount: 0 };
+  const currently = await isMemberOf(communityId, userId);
+  if (currently) {
+    await supabase
+      .from('community_members')
+      .delete()
+      .eq('community_id', communityId)
+      .eq('user_id', userId);
   } else {
-    newIds = [...joinedIds, communityId];
-    newMemberCount += 1;
+    await supabase
+      .from('community_members')
+      .insert({ community_id: communityId, user_id: userId });
   }
-
-  saveMemberships(userId, newIds);
-
-  if (comm) {
-    comm.memberCount = newMemberCount;
-    saveLocalCommunities(all);
-  }
-
-  if (supabase) {
-    try {
-      if (isCurrentlyMember) {
-        await supabase
-          .from('community_members')
-          .delete()
-          .eq('community_id', communityId)
-          .eq('user_id', userId);
-      } else {
-        await supabase
-          .from('community_members')
-          .insert({ community_id: communityId, user_id: userId });
-      }
-    } catch {
-      // Supabase fallback
-    }
-  }
-
-  return { isMember: !isCurrentlyMember, memberCount: newMemberCount };
+  const mc = await countMembers(communityId);
+  return { isMember: !currently, memberCount: mc };
 };
 
 /** Ambil daftar postingan dalam komunitas */
 export const listCommunityPosts = async (communityId: string): Promise<CommunityPost[]> => {
-  const posts = getLocalPosts();
-  return posts
-    .filter((p) => p.communityId === communityId)
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from('community_posts')
+    .select('id, community_id, author_id, title, content, is_author_badge, is_spoiler, likes_count, created_at, profiles(username, avatar_url)')
+    .eq('community_id', communityId)
+    .order('created_at', { ascending: false });
+  if (error || !data) return [];
+
+  const rows = (data ?? []) as unknown as Array<Record<string, unknown>>;
+  const postIds = rows.map((p) => String(p.id));
+  // Hitung komentar per post
+  const commentCounts = new Map<string, number>();
+  if (postIds.length > 0) {
+    const { data: comments } = await supabase
+      .from('community_comments')
+      .select('post_id')
+      .in('post_id', postIds);
+    for (const c of (comments ?? []) as Array<Record<string, unknown>>) {
+      const pid = String(c.post_id);
+      commentCounts.set(pid, (commentCounts.get(pid) ?? 0) + 1);
+    }
+  }
+
+  return rows.map((p) => ({
+    id: String(p.id),
+    communityId: String(p.community_id),
+    authorId: String(p.author_id),
+    authorName: String((p.profiles as { username?: string } | null)?.username ?? 'Anggota'),
+    authorAvatar: ((p.profiles as { avatar_url?: string } | null)?.avatar_url ?? null) as string | null,
+    title: String(p.title),
+    content: String(p.content),
+    isAuthorBadge: Boolean(p.is_author_badge),
+    isSpoiler: Boolean(p.is_spoiler),
+    likesCount: Number(p.likes_count ?? 0),
+    commentsCount: commentCounts.get(String(p.id)) ?? 0,
+    createdAt: String(p.created_at),
+  }));
 };
 
 /** Buat postingan baru di komunitas */
@@ -275,50 +214,75 @@ export const createCommunityPost = async (input: {
   isAuthorBadge?: boolean;
   isSpoiler?: boolean;
 }): Promise<CommunityPost> => {
-  const newPost: CommunityPost = {
-    id: 'post-' + crypto.randomUUID(),
-    communityId: input.communityId,
-    authorId: input.authorId,
+  if (!supabase) {
+    throw new Error('Supabase belum dikonfigurasi.');
+  }
+  const { data, error } = await supabase
+    .from('community_posts')
+    .insert({
+      community_id: input.communityId,
+      author_id: input.authorId,
+      title: input.title.trim(),
+      content: input.content.trim(),
+      is_author_badge: Boolean(input.isAuthorBadge),
+      is_spoiler: Boolean(input.isSpoiler),
+    })
+    .select('id, community_id, author_id, title, content, is_author_badge, is_spoiler, likes_count, created_at')
+    .single();
+  if (error || !data) throw new Error(error?.message ?? 'Gagal membuat postingan.');
+
+  return {
+    id: data.id as string,
+    communityId: data.community_id as string,
+    authorId: data.author_id as string,
     authorName: input.authorName,
     authorAvatar: input.authorAvatar,
-    title: input.title.trim(),
-    content: input.content.trim(),
-    isAuthorBadge: Boolean(input.isAuthorBadge),
-    isSpoiler: Boolean(input.isSpoiler),
-    likesCount: 0,
+    title: data.title as string,
+    content: data.content as string,
+    isAuthorBadge: Boolean(data.is_author_badge),
+    isSpoiler: Boolean(data.is_spoiler),
+    likesCount: Number(data.likes_count ?? 0),
     commentsCount: 0,
-    createdAt: new Date().toISOString(),
+    createdAt: data.created_at as string,
   };
-
-  const all = getLocalPosts();
-  all.unshift(newPost);
-  saveLocalPosts(all);
-
-  // Update postCount pada komunitas
-  const comms = getLocalCommunities();
-  const comm = comms.find((c) => c.id === input.communityId);
-  if (comm) {
-    comm.postCount += 1;
-    saveLocalCommunities(comms);
-  }
-
-  return newPost;
 };
 
 /** Suka postingan (Like) */
 export const likePost = async (postId: string): Promise<number> => {
-  const posts = getLocalPosts();
-  const post = posts.find((p) => p.id === postId);
-  if (!post) return 0;
-  post.likesCount += 1;
-  saveLocalPosts(posts);
-  return post.likesCount;
+  if (!supabase) return 0;
+  const { data: row } = await supabase
+    .from('community_posts')
+    .select('likes_count')
+    .eq('id', postId)
+    .maybeSingle();
+  const next = Number(row?.likes_count ?? 0) + 1;
+  const { error } = await supabase
+    .from('community_posts')
+    .update({ likes_count: next })
+    .eq('id', postId);
+  if (error) return Number(row?.likes_count ?? 0);
+  return next;
 };
 
 /** Ambil komentar untuk postingan */
 export const listPostComments = async (postId: string): Promise<CommunityComment[]> => {
-  const comments = getLocalComments();
-  return comments.filter((c) => c.postId === postId);
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from('community_comments')
+    .select('id, post_id, user_id, content, is_spoiler, created_at, profiles(username, avatar_url)')
+    .eq('post_id', postId)
+    .order('created_at', { ascending: true });
+  if (error || !data) return [];
+  return ((data ?? []) as unknown as Array<Record<string, unknown>>).map((c) => ({
+    id: String(c.id),
+    postId: String(c.post_id),
+    userId: String(c.user_id),
+    userName: String((c.profiles as { username?: string } | null)?.username ?? 'Anggota'),
+    userAvatar: ((c.profiles as { avatar_url?: string } | null)?.avatar_url ?? null) as string | null,
+    content: String(c.content),
+    isSpoiler: Boolean(c.is_spoiler),
+    createdAt: String(c.created_at),
+  }));
 };
 
 /** Tambah komentar pada postingan */
@@ -330,30 +294,28 @@ export const addPostComment = async (input: {
   content: string;
   isSpoiler?: boolean;
 }): Promise<CommunityComment> => {
-  const newComment: CommunityComment = {
-    id: 'comment-' + crypto.randomUUID(),
-    postId: input.postId,
-    userId: input.userId,
+  if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
+  const { data, error } = await supabase
+    .from('community_comments')
+    .insert({
+      post_id: input.postId,
+      user_id: input.userId,
+      content: input.content.trim(),
+      is_spoiler: Boolean(input.isSpoiler),
+    })
+    .select('id, post_id, user_id, content, is_spoiler, created_at')
+    .single();
+  if (error || !data) throw new Error(error?.message ?? 'Gagal menambah komentar.');
+  return {
+    id: data.id as string,
+    postId: data.post_id as string,
+    userId: data.user_id as string,
     userName: input.userName,
     userAvatar: input.userAvatar,
-    content: input.content.trim(),
-    isSpoiler: Boolean(input.isSpoiler),
-    createdAt: new Date().toISOString(),
+    content: data.content as string,
+    isSpoiler: Boolean(data.is_spoiler),
+    createdAt: data.created_at as string,
   };
-
-  const comments = getLocalComments();
-  comments.push(newComment);
-  saveLocalComments(comments);
-
-  // Update komentar count di post
-  const posts = getLocalPosts();
-  const post = posts.find((p) => p.id === input.postId);
-  if (post) {
-    post.commentsCount += 1;
-    saveLocalPosts(posts);
-  }
-
-  return newComment;
 };
 
 /** Cari atau buat komunitas untuk suatu komik atau author */
@@ -365,27 +327,98 @@ export const getOrCreateCommunity = async (
   coverUrl?: string,
   creatorId?: string,
 ): Promise<Community> => {
-  const all = getLocalCommunities();
-  const existing = all.find((c) => c.type === type && c.targetId === targetId);
-  if (existing) return existing;
+  if (!supabase) {
+    // Fallback minimal tanpa DB: buat objek in-memory (tidak persisten).
+    return {
+      id: `comm-${type}-${targetId}`,
+      type,
+      targetId,
+      name,
+      description: `Selamat datang di komunitas ${name}!`,
+      rules: '1. Saling menghormati. 2. Gunakan tag spoiler. 3. SFW only.',
+      avatarUrl: avatarUrl || null,
+      coverUrl: coverUrl || null,
+      creatorId: creatorId && isUuid(creatorId) ? creatorId : null,
+      memberCount: 1,
+      postCount: 0,
+      isMember: true,
+      createdAt: new Date().toISOString(),
+    };
+  }
 
-  const newComm: Community = {
-    id: `comm-${type}-${targetId}`,
-    type,
-    targetId,
-    name,
-    description: `Selamat datang di komunitas ${name}! Ruang diskusi ramah dan seru untuk para pembaca setia.`,
-    rules: '1. Saling menghormati. 2. Gunakan tag spoiler untuk bocoran cerita. 3. SFW only.',
-    avatarUrl: avatarUrl || 'https://placehold.co/150x150/1F2544/FFFFFF/png?text=' + encodeURIComponent(name.charAt(0)),
-    coverUrl: coverUrl || 'https://placehold.co/800x300/1F2544/EAE3D2/png?text=' + encodeURIComponent(name),
-    creatorId: creatorId || null,
-    memberCount: 1,
-    postCount: 0,
-    isMember: true,
-    createdAt: new Date().toISOString(),
-  };
+  // Cari yang sudah ada
+  const { data: existing } = await supabase
+    .from('communities')
+    .select('*')
+    .eq('type', type)
+    .eq('target_id', targetId)
+    .maybeSingle();
+  if (existing) {
+    const [mc, pc, member] = await Promise.all([
+      countMembers(existing.id as string),
+      countPosts(existing.id as string),
+      isMemberOf(existing.id as string, creatorId),
+    ]);
+    return mapCommunity(existing as CommunityRow, mc, pc, member);
+  }
 
-  all.push(newComm);
-  saveLocalCommunities(all);
-  return newComm;
+  // Buat baru
+  const { data: created, error } = await supabase
+    .from('communities')
+    .insert({
+      type,
+      target_id: targetId,
+      name,
+      description: `Selamat datang di komunitas ${name}! Ruang diskusi ramah dan seru untuk para pembaca setia.`,
+      rules: '1. Saling menghormati. 2. Gunakan tag spoiler untuk bocoran cerita. 3. SFW only.',
+      avatar_url: avatarUrl || null,
+      cover_url: coverUrl || null,
+      creator_id: creatorId && isUuid(creatorId) ? creatorId : null,
+    })
+    .select('*')
+    .single();
+  if (error || !created) {
+    throw new Error(error?.message ?? 'Gagal membuat komunitas.');
+  }
+  // Pencipta komunitas (jika ada) otomatis menjadi anggota
+  if (creatorId && isUuid(creatorId)) {
+    try {
+      await supabase
+        .from('community_members')
+        .insert({ community_id: created.id as string, user_id: creatorId });
+    } catch {
+      // abaikan duplikat
+    }
+  }
+  const [mc, pc] = await Promise.all([
+    countMembers(created.id as string),
+    countPosts(created.id as string),
+  ]);
+  return mapCommunity(created as CommunityRow, mc, pc, true);
+};
+
+/** Kirim laporan konten (post/komentar) ke antrean moderasi. */
+export const reportContent = async (input: {
+  targetType: 'post' | 'comment';
+  targetId: string;
+  reporterId: string;
+  reason: string;
+}): Promise<{ error: string | null }> => {
+  if (!supabase) return { error: 'Supabase belum dikonfigurasi.' };
+  if (!isUuid(input.targetId)) {
+    return { error: 'Target laporan tidak valid.' };
+  }
+  if (!isUuid(input.reporterId)) {
+    return { error: 'Harus login untuk melapor.' };
+  }
+  const { error } = await supabase
+    .from('community_reports')
+    .insert({
+      target_type: input.targetType,
+      target_id: input.targetId,
+      reporter_id: input.reporterId,
+      reason: input.reason,
+    });
+  if (error) return { error: error.message };
+  return { error: null };
 };

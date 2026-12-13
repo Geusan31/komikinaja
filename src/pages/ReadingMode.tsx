@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   ChevronLeft,
-  ChevronRight,
   AlertCircle,
   BookOpen,
   Moon,
@@ -152,6 +151,7 @@ export const ReadingMode: React.FC = () => {
   useEffect(() => {
     if (!isCreator || !id || !episode) return;
     const key = posKey(id, episode);
+    const progressKey = `komikinaja_progress_${id}`;
     const chNum = Number(episode);
     let timeout: number | undefined;
     const computeScrollPct = () => {
@@ -159,21 +159,28 @@ export const ReadingMode: React.FC = () => {
       if (scrollable <= 0) return 100;
       return Math.round((window.scrollY / scrollable) * 100);
     };
-    const save = () => {
-      window.clearTimeout(timeout);
-      timeout = window.setTimeout(() => {
-        window.localStorage.setItem(key, String(window.scrollY));
-        if (Number.isFinite(chNum)) {
-          updateChapterScrollProgress(id, chNum, computeScrollPct(), chapters.length || null);
-        }
-      }, 200);
-    };
-    const saveNow = () => {
+    const persistProgress = () => {
       window.localStorage.setItem(key, String(window.scrollY));
       if (Number.isFinite(chNum)) {
-        updateChapterScrollProgress(id, chNum, computeScrollPct(), chapters.length || null);
+        const scrollPct = computeScrollPct();
+        updateChapterScrollProgress(id, chNum, scrollPct, chapters.length || null);
+        if (chapters.length > 0) {
+          const idx = chapters.findIndex((c) => c.number === chNum);
+          if (idx >= 0) {
+            const pct = Math.round(((idx + Math.min(1, Math.max(0, scrollPct / 100))) / chapters.length) * 100);
+            const prev = Number(window.localStorage.getItem(progressKey) ?? '0');
+            if (!Number.isFinite(prev) || pct > prev) {
+              window.localStorage.setItem(progressKey, String(pct));
+            }
+          }
+        }
       }
     };
+    const save = () => {
+      window.clearTimeout(timeout);
+      timeout = window.setTimeout(persistProgress, 200);
+    };
+    const saveNow = () => persistProgress();
     window.addEventListener('scroll', save, { passive: true });
     window.addEventListener('beforeunload', saveNow);
     return () => {
@@ -181,7 +188,7 @@ export const ReadingMode: React.FC = () => {
       window.removeEventListener('beforeunload', saveNow);
       saveNow();
     };
-  }, [isCreator, id, episode, chapters.length]);
+  }, [isCreator, id, episode, chapters]);
 
   // Auto-hide navigasi melayang saat scroll turun; tampil kembali di ujung bawah atau saat tap kanvas (F08)
   useEffect(() => {
@@ -371,20 +378,20 @@ export const ReadingMode: React.FC = () => {
 
             <div className="flex flex-col gap-1 items-center">
               <span className="text-[11px] font-bold text-ink-muted bg-ink/10 px-2.5 py-0.5 rounded-md">
-                DEMO • Simulasi (Tanpa Uang Nyata)
+                {t('read.sandboxBadge')}
               </span>
               <h1 className="text-2xl font-bold font-heading text-ink mt-1">
-                Chapter Khusus Koin
+                {t('read.lockedTitle')}
               </h1>
               <p className="text-xs text-ink-muted">
-                {comic?.title} — Chapter {lockedChapter.number}
+                {comic?.title} — {t('read.chapterLabel')} {lockedChapter.number}
               </p>
             </div>
 
             <div className="w-full bg-background/80 border border-[var(--color-line)] rounded-lg p-3.5 flex justify-between items-center text-xs">
               <div className="flex items-center gap-2 font-medium text-ink-muted">
                 <Coins size={15} className="text-ink-muted" aria-hidden="true" />
-                <span>Harga Chapter:</span>
+                <span>{t('read.priceLabel')}:</span>
               </div>
               <span className="font-heading font-bold text-base text-ink">
                 {lockedChapter.priceCoins || 10} Koin
@@ -392,7 +399,7 @@ export const ReadingMode: React.FC = () => {
             </div>
 
             <div className="w-full flex justify-between items-center text-xs text-ink-muted px-1">
-              <span>Saldo Koin Anda:</span>
+              <span>{t('read.balanceLabel')}:</span>
               <span className="font-bold text-ink text-sm flex items-center gap-1">
                 <Coins size={13} className="text-ink-muted" />
                 {userCoins} Koin
@@ -409,7 +416,7 @@ export const ReadingMode: React.FC = () => {
               {userCoins >= (lockedChapter.priceCoins || 10) ? (
                 <Button onClick={handleUnlock} disabled={unlocking} fullWidth>
                   <Lock size={15} aria-hidden="true" />
-                  {unlocking ? 'Membuka...' : `Buka Chapter (${lockedChapter.priceCoins || 10} Koin)`}
+                  {unlocking ? t('common.loading') : t('read.unlockWithPrice', { price: lockedChapter.priceCoins || 10 })}
                 </Button>
               ) : (
                 <Link
@@ -417,12 +424,12 @@ export const ReadingMode: React.FC = () => {
                   className="w-full min-h-11 py-3 bg-primary text-white font-semibold rounded-lg hover:bg-primary-hover transition-colors flex items-center justify-center gap-2 text-sm shadow-sm"
                 >
                   <Coins size={15} aria-hidden="true" />
-                  Isi Saldo di Dompet Demo
+                  {t('read.topUpCoins')}
                 </Link>
               )}
 
               <Button variant="outline" size="sm" fullWidth onClick={() => navigate(`/comic/${id}`)}>
-                Kembali ke Info Komik
+                {t('read.backToDetail')}
               </Button>
             </div>
           </div>
@@ -484,6 +491,12 @@ export const ReadingMode: React.FC = () => {
                     alt={`${t('read.chapterLabel')} ${episode} — ${i + 1}`}
                     loading={i === 0 ? 'eager' : 'lazy'}
                     draggable={false}
+                    onError={(e) => {
+                      const img = e.currentTarget as HTMLImageElement;
+                      img.onerror = null;
+                      img.src = 'https://placehold.co/800x1200/EAE3D2/1F2544/png?text=Gambar+tidak+dimuat';
+                      img.alt = t('read.imageError');
+                    }}
                     className="w-full h-auto select-none block"
                   />
                 ))}
@@ -491,33 +504,12 @@ export const ReadingMode: React.FC = () => {
             </div>
           )}
 
-          {/* Navigasi chapter di bawah konten (kontras aman WCAG AA di Light/Dark/AMOLED) */}
-          <nav
-            aria-label={t('detail.chapters')}
-            className="w-full max-w-3xl mx-auto px-4 py-8 flex items-center justify-between gap-4"
-          >
-            <Button
-              variant="secondary"
-              size="md"
-              disabled={!prevChapter}
-              onClick={() => prevChapter && handleGoToChapter(prevChapter.number)}
-              className="min-h-12"
-            >
-              <ChevronLeft size={18} aria-hidden="true" /> {t('read.prevChapter')}
-            </Button>
+          {/* Counter chapter (nav prev/next via tombol Curved Ergonomic Thumb-Zone) */}
+          <div className="w-full max-w-3xl mx-auto px-4 py-8 flex justify-center">
             <span className="text-sm font-semibold text-ink-muted">
               {chapterIndex >= 0 ? `${chapterIndex + 1} / ${chapters.length}` : ''}
             </span>
-            <Button
-              variant="primary"
-              size="md"
-              disabled={!nextChapter}
-              onClick={() => nextChapter && handleGoToChapter(nextChapter.number)}
-              className="min-h-12"
-            >
-              {t('read.nextChapter')} <ChevronRight size={18} aria-hidden="true" />
-            </Button>
-          </nav>
+          </div>
 
           {/* Curved Ergonomic Thumb-Zone Floating Buttons (F06: >=52x52px, F07: subtle border 1px, < Prev / Next >, disabled state, F08: auto-hide & tap-to-reveal) */}
           <button

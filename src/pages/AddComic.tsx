@@ -53,6 +53,7 @@ export const AddComic: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [chapterPdfWarn, setChapterPdfWarn] = useState('');
 
   const refreshMyComics = async () => {
     const { data } = await listMyComics();
@@ -124,6 +125,7 @@ export const AddComic: React.FC = () => {
     e.preventDefault();
     setError('');
     setSuccess('');
+    setChapterPdfWarn('');
     setSubmitting(true);
     const { data, error: err } = await createComic({ title, description, genres, coverFile });
     setSubmitting(false);
@@ -183,10 +185,18 @@ export const AddComic: React.FC = () => {
   const handleAddChapter = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!createdId) return;
+    if (isPremium) {
+      const price = Number(priceCoins);
+      if (!Number.isFinite(price) || price < 1) {
+        setError(t('addComic.priceInvalid'));
+        return;
+      }
+    }
     setError('');
     setSuccess('');
+    setChapterPdfWarn('');
     setSubmitting(true);
-    const { error: err } = await addChapter(createdId, {
+    const { error: err, pdfError } = await addChapter(createdId, {
       number: Number(chNumber),
       title: chTitle,
       isPremium,
@@ -199,6 +209,7 @@ export const AddComic: React.FC = () => {
       return;
     }
     setSuccess(t('addComic.successChapter'));
+    if (pdfError) setChapterPdfWarn(pdfError);
     setChNumber(String(Number(chNumber) + 1));
     setChTitle('');
     setIsPremium(false);
@@ -219,6 +230,7 @@ export const AddComic: React.FC = () => {
     setChapters([]);
     setError('');
     setSuccess('');
+    setChapterPdfWarn('');
     setSearchParams({});
   };
 
@@ -311,6 +323,12 @@ export const AddComic: React.FC = () => {
         {success && (
           <p role="status" className="w-full text-emerald-600 text-sm mb-4 text-left bg-emerald-500/15 border border-emerald-500/30 rounded-lg px-4 py-3 font-medium">
             {success}
+          </p>
+        )}
+        {chapterPdfWarn && (
+          <p role="status" className="w-full text-amber-700 text-sm mb-4 text-left bg-amber-500/15 border border-amber-500/30 rounded-lg px-4 py-3 font-medium">
+            {t('addComic.pdfFailed')}
+            <span className="block mt-1 text-xs opacity-80">{chapterPdfWarn}</span>
           </p>
         )}
 
@@ -629,11 +647,10 @@ export const AddComic: React.FC = () => {
               </div>
 
               <div className="flex flex-col gap-2">
-                <label htmlFor="pages" className="font-bold text-sm text-ink">{t('addComic.pageFiles')}</label>
                 <input
                   id="pages"
                   type="file"
-                  accept="image/*"
+                  accept="image/*,.pdf"
                   multiple
                   onChange={handlePagesChange}
                   className="block w-full text-sm text-ink-muted file:mr-4 file:py-2.5 file:px-4 file:rounded-lg file:border-0 file:bg-primary file:text-white file:font-bold hover:file:bg-primary-hover file:cursor-pointer"
@@ -661,6 +678,7 @@ export const AddComic: React.FC = () => {
                 </Button>
               </div>
             </form>
+
 
             {/* Daftar chapter yang sudah ditambahkan */}
             <div className="w-full text-left">

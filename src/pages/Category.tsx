@@ -30,12 +30,22 @@ const sortOptions = [
   { key: 'Tanggal Terbaru', i18nKey: 'category.sortDate', kitsuSort: '-startDate' },
 ] as const;
 
+// Status publikasi yang didukung Kitsu (filter[status]).
+const statusOptions = [
+  { key: 'ALL', i18nKey: 'category.statusAll', value: '' },
+  { key: 'Publishing', i18nKey: 'category.statusPublishing', value: 'current' },
+  { key: 'Finished', i18nKey: 'category.statusFinished', value: 'finished' },
+  { key: 'Hiatus', i18nKey: 'category.statusHiatus', value: 'hiatus' },
+  { key: 'Cancelled', i18nKey: 'category.statusCancelled', value: 'cancelled' },
+] as const;
+
 export const Category: React.FC = () => {
   const { t } = useLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [activeCategory, setActiveCategory] = useState("ALL");
   const [activeSort, setActiveSort] = useState<string>(sortOptions[0].key);
+  const [activeStatus, setActiveStatus] = useState<string>('ALL');
   // Query ter-commit berasal dari URL; searchQuery hanya buffer input.
   const urlQuery = searchParams.get('q') || '';
   const [searchQuery, setSearchQuery] = useState(urlQuery);
@@ -46,18 +56,19 @@ export const Category: React.FC = () => {
   const [error, setError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
 
-  const buildFilter = (category: string, sortKey: string) => {
+  const buildFilter = (category: string, sortKey: string, statusKey: string) => {
     const genreId = category === "ALL" ? "" : genreMap[category] || "";
     const sortOrder = sortOptions.find(o => o.key === sortKey)?.kitsuSort || sortOptions[0].kitsuSort;
-    return { genreId, sortOrder };
+    const statusValue = statusOptions.find(o => o.key === statusKey)?.value || '';
+    return { genreId, sortOrder, statusValue };
   };
 
   // Muat halaman pertama setiap kali filter berubah. setState sinkron dihindari
   // di sini; semua hasil diterapkan di callback async (.then).
   useEffect(() => {
     let cancelled = false;
-    const { genreId, sortOrder } = buildFilter(activeCategory, activeSort);
-    fetchManga(1, urlQuery, 20, genreId, sortOrder).then((data) => {
+    const { genreId, sortOrder, statusValue } = buildFilter(activeCategory, activeSort, activeStatus);
+    fetchManga(1, urlQuery, 20, genreId, sortOrder, statusValue).then((data) => {
       if (cancelled) return;
       setMangas(data.data);
       setHasNextPage(data.pagination.has_next_page);
@@ -65,7 +76,7 @@ export const Category: React.FC = () => {
       setLoading(false);
     });
     return () => { cancelled = true; };
-  }, [activeCategory, activeSort, urlQuery, reloadKey]);
+  }, [activeCategory, activeSort, activeStatus, urlQuery, reloadKey]);
 
   const handleCategoryChange = (cat: string) => {
     if (cat === activeCategory) return;
@@ -81,6 +92,13 @@ export const Category: React.FC = () => {
     setActiveSort(key);
   };
 
+  const handleStatusChange = (key: string) => {
+    if (key === activeStatus) return;
+    setLoading(true);
+    setError(false);
+    setActiveStatus(key);
+  };
+
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = searchQuery.trim();
@@ -92,8 +110,8 @@ export const Category: React.FC = () => {
 
   const handleLoadMore = () => {
     const nextPage = Math.floor(mangas.length / 20) + 1;
-    const { genreId, sortOrder } = buildFilter(activeCategory, activeSort);
-    fetchManga(nextPage, urlQuery, 20, genreId, sortOrder).then((data) => {
+    const { genreId, sortOrder, statusValue } = buildFilter(activeCategory, activeSort, activeStatus);
+    fetchManga(nextPage, urlQuery, 20, genreId, sortOrder, statusValue).then((data) => {
       setMangas(prev => [...prev, ...data.data]);
       setHasNextPage(data.pagination.has_next_page);
       setError(data.error);
@@ -167,6 +185,23 @@ export const Category: React.FC = () => {
               </Button>
             ))}
           </div>
+        </div>
+
+        {/* Status filter */}
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Status">
+          {statusOptions.map((opt) => (
+            <Button
+              key={opt.key}
+              type="button"
+              variant={activeStatus === opt.key ? 'chipActive' : 'chip'}
+              size="sm"
+              pill
+              onClick={() => handleStatusChange(opt.key)}
+              aria-pressed={activeStatus === opt.key}
+            >
+              {t(opt.i18nKey)}
+            </Button>
+          ))}
         </div>
 
         {/* Content */}

@@ -22,7 +22,6 @@ import { getPersonalizedRecommendations } from '../services/recommend';
 import { listHistory, type HistoryEntry } from '../services/history';
 import { listPublishedComics, type CreatorComic } from '../services/creatorComics';
 import { useLanguage } from '../context/LanguageContext';
-import { useAuth } from '../context/AuthContext';
 import type { Comic } from '../types/comic';
 
 interface SectionState {
@@ -51,7 +50,6 @@ const emptySection: SectionState = { mangas: [], loading: true, error: false };
 
 export const Home: React.FC = () => {
   const { t } = useLanguage();
-  const { user } = useAuth();
   const [rekomendasi, setRekomendasi] = useState<SectionState>(emptySection);
   const [terakhirUpdate, setTerakhirUpdate] = useState<SectionState>(emptySection);
   const [shounen, setShounen] = useState<SectionState>(emptySection);
@@ -108,18 +106,29 @@ export const Home: React.FC = () => {
 
     const latest = history[0];
     const hasChapter = latest.lastChapterNumber !== null;
+    let storedProgress: number | undefined;
+    try {
+      const raw = window.localStorage.getItem(`komikinaja_progress_${latest.comicId}`);
+      if (raw) {
+        const n = Number(raw);
+        if (Number.isFinite(n) && n > 0) storedProgress = Math.min(100, Math.round(n));
+      }
+    } catch {
+      // ignore
+    }
     const progressPercent =
       typeof latest.progressPercent === 'number'
         ? Math.max(5, Math.min(100, Math.round(latest.progressPercent)))
-        : hasChapter
-          ? 35
-          : 15;
+        : storedProgress !== undefined
+          ? storedProgress
+          : hasChapter
+            ? 35
+            : 15;
     const chapterBadge = hasChapter
       ? latest.totalChapters
         ? `Ch. ${latest.lastChapterNumber} / ${latest.totalChapters}`
         : `Ch. ${latest.lastChapterNumber}`
       : t('home.continueBadge');
-
     const continueSlide: HeroSlide = {
       id: `continue-${latest.comicId}`,
       title: latest.title,
@@ -238,7 +247,7 @@ export const Home: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [user, reloadKey]);
+  }, [reloadKey]);
 
   // Muat karya creator agar berdampingan dengan katalog Kitsu (M4).
   useEffect(() => {
@@ -287,7 +296,6 @@ export const Home: React.FC = () => {
             <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold font-heading mb-2.5 leading-tight drop-shadow-md text-white line-clamp-2">
               {activeSlide?.title}
             </h1>
-
             {/* Metadata Pills: Chapter, Rating, Views (F01 & F02) */}
             <div className="flex flex-wrap items-center gap-2 mb-3 text-xs font-semibold text-gray-100">
               {activeSlide?.chapterLabel && (

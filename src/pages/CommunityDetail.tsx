@@ -25,6 +25,7 @@ import {
   likePost,
   listPostComments,
   addPostComment,
+  reportContent,
 } from '../services/community';
 import type { Community, CommunityPost, CommunityComment } from '../types/community';
 
@@ -745,8 +746,17 @@ export const CommunityDetail: React.FC = () => {
           targetType={reportTarget.type}
           targetId={reportTarget.id}
           onClose={() => setReportTarget(null)}
-          onSubmit={() => {
-            // Laporan dikonfirmasi ke UI
+          onSubmit={async (reason) => {
+            if (!user?.id) return;
+            const { error } = await reportContent({
+              targetType: reportTarget.type,
+              targetId: reportTarget.id,
+              reporterId: user.id,
+              reason,
+            });
+            if (error) {
+              window.alert(error);
+            }
           }}
         />
       )}
