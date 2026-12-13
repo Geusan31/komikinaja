@@ -21,6 +21,30 @@ import { CommunityDetail } from './pages/CommunityDetail';
 import { WalletPage } from './pages/WalletPage';
 import { CreatorProfile } from './pages/CreatorProfile';
 
+/**
+ * Rute ramah Guest/Prototipe: dapat diakses tanpa login/izin khusus (syarat pengujian
+ * usability & Fallback State F02), namun tetap memblokir akun banned dan mengarahkan
+ * pengguna baru yang belum memilih peran.
+ */
+const ReaderRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, loading } = useAuth();
+  const location = useLocation();
+
+  if (loading) {
+    return null;
+  }
+
+  if (user?.isBanned) {
+    return <BannedScreen />;
+  }
+
+  if (user && !user.role && location.pathname !== '/role-selection') {
+    return <Navigate to="/role-selection" replace />;
+  }
+
+  return <>{children}</>;
+};
+
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
   const location = useLocation();
@@ -90,20 +114,19 @@ function AppRoutes() {
         </ProtectedRoute>
       } />
 
-      {/* Protected Routes — tiap route punya error boundary sendiri
-          agar satu halaman gagal tidak mematikan seluruh aplikasi */}
-      <Route path="/" element={<ProtectedRoute><ErrorBoundary sectionName="beranda"><Home /></ErrorBoundary></ProtectedRoute>} />
-      <Route path="/category" element={<ProtectedRoute><ErrorBoundary sectionName="kategori"><Category /></ErrorBoundary></ProtectedRoute>} />
-      <Route path="/trending" element={<ProtectedRoute><ErrorBoundary sectionName="trending"><Trending /></ErrorBoundary></ProtectedRoute>} />
+      {/* Reader & Prototype Routes — dapat diakses partisipan Guest tanpa login/izin khusus */}
+      <Route path="/" element={<ReaderRoute><ErrorBoundary sectionName="beranda"><Home /></ErrorBoundary></ReaderRoute>} />
+      <Route path="/category" element={<ReaderRoute><ErrorBoundary sectionName="kategori"><Category /></ErrorBoundary></ReaderRoute>} />
+      <Route path="/trending" element={<ReaderRoute><ErrorBoundary sectionName="trending"><Trending /></ErrorBoundary></ReaderRoute>} />
       <Route path="/profile" element={<ProtectedRoute><ErrorBoundary sectionName="profil"><Profile /></ErrorBoundary></ProtectedRoute>} />
-      <Route path="/add-comic" element={<ProtectedRoute><ErrorBoundary sectionName="tambah komik"><AddComic /></ErrorBoundary></ProtectedRoute>} />
-      <Route path="/comic/:id" element={<ProtectedRoute><ErrorBoundary sectionName="detail komik"><ComicDetail /></ErrorBoundary></ProtectedRoute>} />
-      <Route path="/read/:id/:episode" element={<ProtectedRoute><ErrorBoundary sectionName="mode baca"><ReadingMode /></ErrorBoundary></ProtectedRoute>} />
+      <Route path="/add-comic" element={<ReaderRoute><ErrorBoundary sectionName="tambah komik"><AddComic /></ErrorBoundary></ReaderRoute>} />
+      <Route path="/comic/:id" element={<ReaderRoute><ErrorBoundary sectionName="detail komik"><ComicDetail /></ErrorBoundary></ReaderRoute>} />
+      <Route path="/read/:id/:episode" element={<ReaderRoute><ErrorBoundary sectionName="mode baca"><ReadingMode /></ErrorBoundary></ReaderRoute>} />
       <Route path="/admin" element={<AdminRoute><ErrorBoundary sectionName="admin"><Admin /></ErrorBoundary></AdminRoute>} />
-      <Route path="/community" element={<ProtectedRoute><ErrorBoundary sectionName="komunitas"><CommunityList /></ErrorBoundary></ProtectedRoute>} />
-      <Route path="/community/:id" element={<ProtectedRoute><ErrorBoundary sectionName="detail komunitas"><CommunityDetail /></ErrorBoundary></ProtectedRoute>} />
-      <Route path="/wallet" element={<ProtectedRoute><ErrorBoundary sectionName="dompet koin"><WalletPage /></ErrorBoundary></ProtectedRoute>} />
-      <Route path="/creator/:authorId" element={<ProtectedRoute><ErrorBoundary sectionName="profil kreator"><CreatorProfile /></ErrorBoundary></ProtectedRoute>} />
+      <Route path="/community" element={<ReaderRoute><ErrorBoundary sectionName="komunitas"><CommunityList /></ErrorBoundary></ReaderRoute>} />
+      <Route path="/community/:id" element={<ReaderRoute><ErrorBoundary sectionName="detail komunitas"><CommunityDetail /></ErrorBoundary></ReaderRoute>} />
+      <Route path="/wallet" element={<ReaderRoute><ErrorBoundary sectionName="dompet koin"><WalletPage /></ErrorBoundary></ReaderRoute>} />
+      <Route path="/creator/:authorId" element={<ReaderRoute><ErrorBoundary sectionName="profil kreator"><CreatorProfile /></ErrorBoundary></ReaderRoute>} />
     </Routes>
   );
 }

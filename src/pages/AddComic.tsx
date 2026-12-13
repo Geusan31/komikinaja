@@ -3,14 +3,18 @@ import { Navbar } from '../components/Navbar';
 import { Footer } from '../components/Footer';
 import { Button } from '../components/Button';
 import { Input, Textarea } from '../components/Input';
-import { Plus, Info, Eye } from 'lucide-react';
+import { Plus, Info, Eye, Pencil, Trash2, Lock, Coins, Check } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useLanguage } from '../context/LanguageContext';
 import { categories } from '../data/dummy';
 import {
   createComic,
+  updateComic,
+  deleteComic,
   addChapter,
   getCreatorComic,
+  listMyComics,
+  type CreatorComic,
   type CreatorChapter,
 } from '../services/creatorComics';
 
@@ -19,27 +23,51 @@ const genreOptions = categories.filter((c) => c !== 'ALL');
 export const AddComic: React.FC = () => {
   const navigate = useNavigate();
   const { t } = useLanguage();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const comicParam = searchParams.get('comic');
 
-  // Fase 1 — data komik
+  // Daftar karya milik author (memudahkan akses mode kelola pada prototipe)
+  const [myComics, setMyComics] = useState<CreatorComic[]>([]);
+
+  // Fase 1 — data komik (juga dipakai untuk edit metadata pada mode kelola F10)
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [genres, setGenres] = useState<string[]>([]);
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [coverPreview, setCoverPreview] = useState<string | null>(null);
 
-  // Fase 2 — chapter
+  // Fase 2 — chapter + opsi Chapter Premium berlabel DEMO (F09/F10)
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [chapters, setChapters] = useState<CreatorChapter[]>([]);
   const [chNumber, setChNumber] = useState('1');
   const [chTitle, setChTitle] = useState('');
+  const [isPremium, setIsPremium] = useState(false);
+  const [priceCoins, setPriceCoins] = useState('10');
   const [pageFiles, setPageFiles] = useState<File[]>([]);
 
-  const [loadingComic, setLoadingComic] = useState(Boolean(comicParam));
+  // Kontrol mode kelola (Edit metadata & konfirmasi hapus komik)
+  const [showEditMeta, setShowEditMeta] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const [loadedComicParam, setLoadedComicParam] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+
+  const refreshMyComics = async () => {
+    const { data } = await listMyComics();
+    setMyComics(data);
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    listMyComics().then(({ data }) => {
+      if (!cancelled) setMyComics(data);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Mode kelola: muat komik yang sudah ada (?comic=<uuid>).
   useEffect(() => {
@@ -52,16 +80,28 @@ export const AddComic: React.FC = () => {
         setTitle(data.title);
         setGenres(data.genres);
         setDescription(data.description ?? '');
+        setCoverPreview(data.coverUrl ?? null);
+        setCoverFile(null);
         setChapters(ch);
-        if (ch.length > 0) setChNumber(String(Math.max(...ch.map((c) => c.number)) + 1));
+        setShowEditMeta(false);
+        setConfirmDelete(false);
+        if (ch.length > 0) {
+          setChNumber(String(Math.max(...ch.map((c) => c.number)) + 1));
+        } else {
+          setChNumber('1');
+        }
       } else {
         setError(t('detail.notFound'));
       }
-      setLoadingComic(false);
+      setLoadedComicParam(comicParam);
     });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [comicParam]);
+
+  const loadingComic = Boolean(comicParam && loadedComicParam !== comicParam);
 
   const toggleGenre = (g: string) =>
     setGenres((prev) => (prev.includes(g) ? prev.filter((x) => x !== g) : [...prev, g]));
@@ -69,7 +109,7 @@ export const AddComic: React.FC = () => {
   const handleCoverChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0] ?? null;
     setCoverFile(file);
-    if (coverPreview) URL.revokeObjectURL(coverPreview);
+    if (coverPreview && coverPreview.startsWith('blob:')) URL.revokeObjectURL(coverPreview);
     setCoverPreview(file ? URL.createObjectURL(file) : null);
   };
 
@@ -87,15 +127,57 @@ export const AddComic: React.FC = () => {
     setSubmitting(true);
     const { data, error: err } = await createComic({ title, description, genres, coverFile });
     setSubmitting(false);
+    if (err || !data) {
+      setError(err || 'Gagal membuat komik.');
+      return;
+    }
+    setCreatedId(data);
+    setSearchParams({ comic: data });
+    setSuccess(t('addComic.created'));
+    setChapters([]);
+    setChNumber('1');
+    await refreshMyComics();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleUpdateMetadata = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!createdId) return;
+    setError('');
+    setSuccess('');
+    setSubmitting(true);
+    const { error: err } = await updateComic(createdId, { title, description, genres, coverFile });
+    setSubmitting(false);
     if (err) {
       setError(err);
       return;
     }
-    setCreatedId(data);
-    setSuccess(t('addComic.created'));
+    setSuccess(t('addComic.metadataSaved'));
+    setShowEditMeta(false);
+    await refreshMyComics();
+  };
+
+  const handleDeleteComic = async () => {
+    if (!createdId) return;
+    setError('');
+    setSuccess('');
+    setSubmitting(true);
+    const { error: err } = await deleteComic(createdId);
+    setSubmitting(false);
+    if (err) {
+      setError(err);
+      return;
+    }
+    setCreatedId(null);
+    setTitle('');
+    setDescription('');
+    setGenres([]);
+    setCoverFile(null);
+    setCoverPreview(null);
     setChapters([]);
-    setChNumber('1');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setConfirmDelete(false);
+    setSearchParams({});
+    await refreshMyComics();
   };
 
   const handleAddChapter = async (e: React.FormEvent) => {
@@ -107,6 +189,8 @@ export const AddComic: React.FC = () => {
     const { error: err } = await addChapter(createdId, {
       number: Number(chNumber),
       title: chTitle,
+      isPremium,
+      priceCoins: isPremium ? Number(priceCoins || 10) : 0,
       pageFiles,
     });
     setSubmitting(false);
@@ -117,9 +201,25 @@ export const AddComic: React.FC = () => {
     setSuccess(t('addComic.successChapter'));
     setChNumber(String(Number(chNumber) + 1));
     setChTitle('');
+    setIsPremium(false);
+    setPriceCoins('10');
     setPageFiles([]);
     const { chapters: updated } = await getCreatorComic(createdId);
     setChapters(updated);
+    await refreshMyComics();
+  };
+
+  const startNewComic = () => {
+    setCreatedId(null);
+    setTitle('');
+    setDescription('');
+    setGenres([]);
+    setCoverFile(null);
+    setCoverPreview(null);
+    setChapters([]);
+    setError('');
+    setSuccess('');
+    setSearchParams({});
   };
 
   const inManageMode = Boolean(createdId);
@@ -129,8 +229,8 @@ export const AddComic: React.FC = () => {
       <div className="min-h-screen bg-background flex flex-col">
         <Navbar />
         <main className="flex-1 w-full max-w-3xl mx-auto px-4 py-12">
-          <div className="h-10 bg-gray-300 rounded w-1/3 animate-pulse mb-8"></div>
-          <div className="h-64 bg-gray-300 rounded-xl animate-pulse"></div>
+          <div className="h-10 bg-surface rounded w-1/3 animate-pulse mb-8"></div>
+          <div className="h-64 bg-surface rounded-xl animate-pulse"></div>
         </main>
         <Footer />
       </div>
@@ -141,18 +241,67 @@ export const AddComic: React.FC = () => {
     <div className="min-h-screen bg-background flex flex-col">
       <Navbar />
 
-      <main className="flex-1 w-full max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-12 flex flex-col items-center">
-        <div className="w-full flex items-center justify-between mb-6 gap-4">
-          <h1 className="text-3xl font-bold font-heading text-ink">{t('addComic.title')}</h1>
-          {inManageMode && (
-            <Link
-              to={`/comic/${createdId}`}
-              className="px-4 py-2.5 min-h-11 border-2 border-primary text-ink rounded-lg text-sm font-bold hover:bg-primary hover:text-white transition-colors flex items-center gap-2"
-            >
-              <Eye size={16} aria-hidden="true" /> {t('addComic.viewComic')}
-            </Link>
-          )}
+      <main className="flex-1 w-full max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-10 flex flex-col items-center">
+        {/* Header halaman — selaras antara mode Buat Baru vs Mode Kelola (F10) */}
+        <div className="w-full flex flex-wrap items-center justify-between mb-6 gap-3">
+          <div className="flex flex-col text-left">
+            <span className="text-xs font-bold uppercase tracking-wider text-ink-muted">
+              Studio Kreator • {inManageMode ? 'Tahap 2 / Kelola' : 'Tahap 1 / Buat Karya'}
+            </span>
+            <h1 className="text-2xl sm:text-3xl font-bold font-heading text-ink">
+              {inManageMode ? t('addComic.manageTitle') : t('addComic.title')}
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {inManageMode && (
+              <>
+                <Button type="button" variant="outline" size="sm" onClick={startNewComic}>
+                  <Plus size={15} aria-hidden="true" /> {t('addComic.title')}
+                </Button>
+                <Link
+                  to={`/comic/${createdId}`}
+                  className="px-4 py-2 min-h-10 border-2 border-primary text-ink rounded-lg text-xs sm:text-sm font-bold hover:bg-primary hover:text-white transition-colors flex items-center gap-1.5"
+                >
+                  <Eye size={16} aria-hidden="true" /> {t('addComic.viewComic')}
+                </Link>
+              </>
+            )}
+          </div>
         </div>
+
+        {/* Shortcut karya tersimpan agar author/penguji mudah berpindah ke Mode Kelola */}
+        {myComics.length > 0 && (
+          <div className="w-full mb-6 bg-surface/60 border border-[var(--color-line)] rounded-xl p-4 text-left">
+            <div className="flex items-center justify-between mb-2.5">
+              <span className="text-xs font-bold uppercase tracking-wider text-ink-muted">
+                Karya Tersimpan ({myComics.length})
+              </span>
+              {inManageMode && (
+                <span className="text-xs text-ink-muted">Pilih karya lain untuk dikelola</span>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {myComics.map((item) => {
+                const active = item.id === createdId;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSearchParams({ comic: item.id })}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-primary text-white border-primary'
+                        : 'bg-background text-ink border-[var(--color-line)] hover:border-primary'
+                    }`}
+                  >
+                    {item.title}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {error && (
           <p role="alert" className="w-full text-red-500 text-sm mb-4 text-left bg-red-500/10 border border-red-500/30 rounded-lg px-4 py-3 font-medium">
@@ -165,14 +314,14 @@ export const AddComic: React.FC = () => {
           </p>
         )}
 
-        {/* ===================== Fase 1: Detail komik ===================== */}
+        {/* ===================== Fase 1: Detail komik baru ===================== */}
         {!inManageMode ? (
           <form onSubmit={handleCreate} className="w-full flex flex-col gap-6 text-ink">
             {/* Cover upload */}
             <div className="flex flex-col sm:flex-row items-start gap-6">
               <label htmlFor="cover" className="w-40 h-56 rounded-xl overflow-hidden shadow-xl bg-surface cursor-pointer shrink-0 relative group border border-[var(--color-line)]">
                 <img
-                  src={coverPreview || 'https://placehold.co/400x600/EAE3D2/1F2544/png?text=Cover+Komik'}
+                  src={coverPreview || '/assets/Poster_2.jpeg'}
                   alt={t('addComic.cover')}
                   className="w-full h-full object-cover group-hover:brightness-75 transition-all"
                 />
@@ -227,7 +376,7 @@ export const AddComic: React.FC = () => {
             <div className="flex justify-end mt-4">
               <Button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || !title.trim()}
                 size="lg"
                 className="px-10"
               >
@@ -236,8 +385,172 @@ export const AddComic: React.FC = () => {
             </div>
           </form>
         ) : (
-          /* ===================== Fase 2: Tambah chapter ===================== */
+          /* ===================== Fase 2: Mode Kelola Metadata + Tambah Chapter ===================== */
           <div className="w-full flex flex-col gap-8">
+            {/* Ringkasan & aksi Edit/Hapus metadata komik (F10) */}
+            <section className="w-full bg-surface border border-[var(--color-line)] rounded-xl p-5 flex flex-col gap-4 text-left">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-4 min-w-0">
+                  <img
+                    src={coverPreview || '/assets/Poster_1.jpeg'}
+                    alt={title}
+                    className="w-16 h-22 rounded-lg object-cover border border-[var(--color-line)] shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <h2 className="text-lg font-bold font-heading text-ink truncate">{title}</h2>
+                    <p className="text-xs text-ink-muted line-clamp-2 mt-0.5">
+                      {description || 'Belum ada deskripsi komik.'}
+                    </p>
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {genres.map((g) => (
+                        <span
+                          key={g}
+                          className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-background border border-[var(--color-line)] text-ink"
+                        >
+                          {g}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setShowEditMeta((v) => !v);
+                      setConfirmDelete(false);
+                    }}
+                  >
+                    <Pencil size={14} aria-hidden="true" />
+                    {t('addComic.editMetadata')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setConfirmDelete((v) => !v);
+                      setShowEditMeta(false);
+                    }}
+                    className="border-red-500/40 text-red-500 hover:bg-red-500 hover:text-white"
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                    {t('addComic.deleteComic')}
+                  </Button>
+                </div>
+              </div>
+
+              {confirmDelete && (
+                <div className="bg-red-500/10 border border-red-500/30 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <p className="text-xs sm:text-sm font-medium text-red-500">
+                    {t('addComic.deleteConfirm')}
+                  </p>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setConfirmDelete(false)}
+                    >
+                      {t('addComic.deleteCancel')}
+                    </Button>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={handleDeleteComic}
+                      className="px-3.5 py-2 rounded-lg bg-red-600 text-white text-xs font-bold hover:bg-red-700 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {t('addComic.confirmDelete')}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {showEditMeta && (
+                <form
+                  onSubmit={handleUpdateMetadata}
+                  className="pt-4 border-t border-[var(--color-line)] flex flex-col gap-4"
+                >
+                  <div className="flex flex-col sm:flex-row items-start gap-4">
+                    <label
+                      htmlFor="edit-cover"
+                      className="w-28 h-40 rounded-lg overflow-hidden bg-background border border-[var(--color-line)] cursor-pointer shrink-0 relative group"
+                    >
+                      <img
+                        src={coverPreview || '/assets/Poster_1.jpeg'}
+                        alt={t('addComic.cover')}
+                        className="w-full h-full object-cover group-hover:brightness-75 transition-all"
+                      />
+                      <span className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                        <span className="bg-white px-2 py-1 rounded text-[11px] font-bold text-[#1F2544]">
+                          {t('addComic.changeCover')}
+                        </span>
+                      </span>
+                    </label>
+                    <input
+                      id="edit-cover"
+                      type="file"
+                      accept="image/*"
+                      onChange={handleCoverChange}
+                      className="sr-only"
+                    />
+                    <div className="flex-1 w-full flex flex-col gap-3">
+                      <Input
+                        id="edit-judul"
+                        type="text"
+                        label={t('addComic.titleField')}
+                        value={title}
+                        onChange={(e) => setTitle(e.target.value)}
+                        className="bg-background border border-[var(--color-line)]"
+                        required
+                      />
+                      <Textarea
+                        id="edit-deskripsi"
+                        label={t('addComic.description')}
+                        value={description}
+                        onChange={(e) => setDescription(e.target.value)}
+                        className="bg-background border border-[var(--color-line)]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2" role="group" aria-label={t('addComic.genre')}>
+                    {genreOptions.map((g) => (
+                      <Button
+                        key={g}
+                        type="button"
+                        variant={genres.includes(g) ? 'chipActive' : 'chip'}
+                        size="sm"
+                        pill
+                        onClick={() => toggleGenre(g)}
+                        aria-pressed={genres.includes(g)}
+                      >
+                        {g}
+                      </Button>
+                    ))}
+                  </div>
+
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setShowEditMeta(false)}
+                    >
+                      {t('addComic.deleteCancel')}
+                    </Button>
+                    <Button type="submit" size="sm" disabled={submitting || !title.trim()}>
+                      <Check size={15} aria-hidden="true" />
+                      {t('addComic.saveMetadata')}
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </section>
+
             <div className="bg-surface/70 border border-[var(--color-line)] rounded-xl p-4 flex items-start gap-3 text-left">
               <Info size={20} className="text-ink shrink-0 mt-0.5" aria-hidden="true" />
               <p className="text-sm text-ink-muted">{t('addComic.chapterHint')}</p>
@@ -270,6 +583,49 @@ export const AddComic: React.FC = () => {
                   containerClassName="flex-1"
                   className="bg-surface border border-[var(--color-line)]"
                 />
+              </div>
+
+              {/* Opsi Chapter Premium berlabel DEMO (F09 & F10) */}
+              <div className="bg-surface border border-[var(--color-line)] rounded-xl p-4 flex flex-col gap-3">
+                <div className="flex items-start justify-between gap-3">
+                  <label htmlFor="isPremium" className="flex items-start gap-3 cursor-pointer">
+                    <input
+                      id="isPremium"
+                      type="checkbox"
+                      checked={isPremium}
+                      onChange={(e) => setIsPremium(e.target.checked)}
+                      className="mt-1 w-4 h-4 accent-primary cursor-pointer"
+                    />
+                    <span className="flex flex-col">
+                      <span className="font-bold text-sm text-ink flex items-center gap-2">
+                        <Lock size={14} aria-hidden="true" />
+                        {t('addComic.isPremium')}
+                      </span>
+                      <span className="text-xs text-ink-muted mt-0.5">
+                        {t('addComic.priceCoinsHelp')}
+                      </span>
+                    </span>
+                  </label>
+                  <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-300 text-[11px] font-bold uppercase tracking-wider shrink-0">
+                    {t('addComic.demoBadge')}
+                  </span>
+                </div>
+
+                {isPremium && (
+                  <div className="pl-7 pt-1 max-w-xs">
+                    <Input
+                      id="priceCoins"
+                      type="number"
+                      min={1}
+                      max={500}
+                      step={1}
+                      label={t('addComic.priceCoins')}
+                      value={priceCoins}
+                      onChange={(e) => setPriceCoins(e.target.value)}
+                      className="bg-background border border-[var(--color-line)]"
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="flex flex-col gap-2">
@@ -314,15 +670,25 @@ export const AddComic: React.FC = () => {
               ) : (
                 <ul className="flex flex-col gap-2">
                   {chapters.map((c) => (
-                    <li key={c.id} className="flex items-center justify-between bg-surface border border-[var(--color-line)] rounded-lg px-4 py-3">
-                      <span className="font-semibold text-ink">
-                        {t('addComic.chapterWord')} {c.number}
-                        {c.title ? ` — ${c.title}` : ''}
-                        <span className="text-xs text-ink-muted ml-2">({c.pageCount} {t('addComic.pagesUnit')})</span>
-                      </span>
+                    <li key={c.id} className="flex items-center justify-between gap-3 bg-surface border border-[var(--color-line)] rounded-lg px-4 py-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-ink">
+                          {t('addComic.chapterWord')} {c.number}
+                          {c.title ? ` — ${c.title}` : ''}
+                        </span>
+                        <span className="text-xs text-ink-muted">
+                          ({c.pageCount} {t('addComic.pagesUnit')})
+                        </span>
+                        {c.isPremium && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[11px] font-bold text-amber-600 dark:text-amber-300">
+                            <Coins size={11} aria-hidden="true" />
+                            DEMO • {c.priceCoins} Koin
+                          </span>
+                        )}
+                      </div>
                       <Link
                         to={`/read/${createdId}/${c.number}`}
-                        className="text-sm font-bold text-ink hover:underline flex items-center gap-1"
+                        className="text-sm font-bold text-ink hover:underline flex items-center gap-1 shrink-0"
                       >
                         <Eye size={16} aria-hidden="true" /> {t('addComic.readChapter')}
                       </Link>
@@ -336,7 +702,7 @@ export const AddComic: React.FC = () => {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => navigate('/profile')}
+                onClick={() => navigate('/')}
               >
                 {t('addComic.done')}
               </Button>

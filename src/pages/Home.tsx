@@ -4,7 +4,18 @@ import { Footer } from '../components/Footer';
 import { ComicCard, ComicSkeleton } from '../components/ComicCard';
 import { Button } from '../components/Button';
 import { heroBanners } from '../data/dummy';
-import { Search, ChevronLeft, ChevronRight, AlertCircle, BookOpen, Play } from 'lucide-react';
+import {
+  Search,
+  ChevronLeft,
+  ChevronRight,
+  AlertCircle,
+  BookOpen,
+  Play,
+  Star,
+  Eye,
+  Sparkles,
+  Flame,
+} from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { fetchManga, fetchTopManga } from '../services/api';
 import { getPersonalizedRecommendations } from '../services/recommend';
@@ -28,6 +39,11 @@ interface HeroSlide {
   url: string;
   ctaLabel: string;
   isContinue: boolean;
+  badgeKind?: 'continue' | 'creator' | 'trending';
+  chapterLabel?: string;
+  rating?: string;
+  views?: string;
+  progressPercent?: number;
   detailUrl?: string;
 }
 
@@ -51,6 +67,9 @@ export const Home: React.FC = () => {
       url: b.url,
       ctaLabel: '',
       isContinue: false,
+      badgeKind: 'trending' as const,
+      rating: '4.8',
+      views: '24.5K',
     })),
   );
   const [reloadKey, setReloadKey] = useState(0);
@@ -58,18 +77,49 @@ export const Home: React.FC = () => {
   const [creatorWorks, setCreatorWorks] = useState<CreatorComic[]>([]);
   const navigate = useNavigate();
 
-  // Gabungkan Dynamic Hero Banner "Lanjutkan Membaca" sebagai slide prioritas utama jika ada riwayat
+  // Gabungkan Dynamic Hero Banner (F01) jika ada riwayat, atau Adaptive Fallback State (F02: Karya Kreator Baru Pilihan & Trending)
   const heroSlides = useMemo<HeroSlide[]>(() => {
     const fallbackCta = t('home.heroBtn');
-    const secondary = topBanners.map((b) => ({
+    const creatorSlides: HeroSlide[] = creatorWorks.slice(0, 2).map((c) => ({
+      id: `creator-${c.id}`,
+      title: c.title,
+      description:
+        c.description || 'Karya kreator pilihan terbaru yang siap kamu baca di KomikinAja.',
+      cover: c.coverUrl || '/assets/Poster_1.jpeg',
+      url: (c.chapterCount ?? 0) > 0 ? `/read/${c.id}/1` : `/comic/${c.id}`,
+      ctaLabel: (c.chapterCount ?? 0) > 0 ? t('home.startReading') : fallbackCta,
+      isContinue: false,
+      badgeKind: 'creator',
+      chapterLabel: c.chapterCount ? `${c.chapterCount} Ch.` : 'Baru',
+      rating: c.rating || '4.9',
+      views: c.views || '12.4K',
+      detailUrl: `/comic/${c.id}`,
+    }));
+
+    const trendingSlides = topBanners.map((b) => ({
       ...b,
+      badgeKind: 'trending' as const,
       ctaLabel: b.ctaLabel || fallbackCta,
     }));
 
-    if (history.length === 0) return secondary;
+    const fallbackPool = [...creatorSlides, ...trendingSlides];
+
+    if (history.length === 0) return fallbackPool;
 
     const latest = history[0];
     const hasChapter = latest.lastChapterNumber !== null;
+    const progressPercent =
+      typeof latest.progressPercent === 'number'
+        ? Math.max(5, Math.min(100, Math.round(latest.progressPercent)))
+        : hasChapter
+          ? 35
+          : 15;
+    const chapterBadge = hasChapter
+      ? latest.totalChapters
+        ? `Ch. ${latest.lastChapterNumber} / ${latest.totalChapters}`
+        : `Ch. ${latest.lastChapterNumber}`
+      : t('home.continueBadge');
+
     const continueSlide: HeroSlide = {
       id: `continue-${latest.comicId}`,
       title: latest.title,
@@ -81,17 +131,22 @@ export const Home: React.FC = () => {
             })
           : t('home.resumeComicDesc', { chapter: latest.lastChapterNumber as number })
         : t('home.resumeViewDesc'),
-      cover: latest.cover || secondary[0]?.cover || 'https://placehold.co/400x600',
+      cover: latest.cover || fallbackPool[0]?.cover || '/assets/Poster_1.jpeg',
       url: hasChapter ? `/read/${latest.comicId}/${latest.lastChapterNumber}` : `/comic/${latest.comicId}`,
       ctaLabel: hasChapter
         ? t('home.resumeChapter', { chapter: latest.lastChapterNumber as number })
         : t('home.continueReading'),
       isContinue: true,
+      badgeKind: 'continue',
+      chapterLabel: chapterBadge,
+      rating: latest.rating || '4.9',
+      views: latest.views || '18.4K',
+      progressPercent,
       detailUrl: hasChapter ? `/comic/${latest.comicId}` : undefined,
     };
 
-    return [continueSlide, ...secondary];
-  }, [history, topBanners, t]);
+    return [continueSlide, ...fallbackPool];
+  }, [history, creatorWorks, topBanners, t]);
 
   const activeBannerIdx = currentBanner < heroSlides.length ? currentBanner : 0;
   const activeSlide = heroSlides[activeBannerIdx];
@@ -141,6 +196,10 @@ export const Home: React.FC = () => {
           url: `/comic/${manga.mal_id}`,
           ctaLabel: '',
           isContinue: false,
+          badgeKind: 'trending',
+          chapterLabel: manga.chapters ? `${manga.chapters} Ch.` : 'Ongoing',
+          rating: manga.score ? manga.score.toFixed(1) : '4.7',
+          views: manga.members ? `${(manga.members / 1000).toFixed(1)}K` : '15.2K',
         }));
         setTopBanners(dynamicBanners);
       }
@@ -169,9 +228,8 @@ export const Home: React.FC = () => {
     }
   };
 
-  // Ambil riwayat baca untuk Dynamic Hero Banner & section "Lanjutkan membaca".
+  // Ambil riwayat baca untuk Dynamic Hero Banner & section "Lanjutkan membaca" (mendukung Guest via localStorage — F03).
   useEffect(() => {
-    if (!user) return;
     let cancelled = false;
     listHistory(6).then(({ data }) => {
       if (cancelled) return;
@@ -208,24 +266,85 @@ export const Home: React.FC = () => {
             className="w-full md:w-1/2 flex flex-col items-start text-left z-10"
             key={`text-${activeSlide?.id}`}
           >
-            {activeSlide?.isContinue && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-300/20 text-amber-200 border border-amber-300/30 text-xs font-bold mb-3">
+            {/* Status Badge: Continue Reading (F01) atau Adaptive Fallback State (F02) */}
+            {activeSlide?.badgeKind === 'continue' ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-300/20 text-amber-200 border border-amber-300/35 text-xs font-bold mb-3">
                 <BookOpen size={14} aria-hidden="true" />
                 {t('home.continueBadge')}
               </span>
+            ) : activeSlide?.badgeKind === 'creator' ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-300/20 text-emerald-200 border border-emerald-300/35 text-xs font-bold mb-3">
+                <Sparkles size={14} aria-hidden="true" />
+                {t('home.fallbackCreatorBadge')}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-300/20 text-sky-200 border border-sky-300/35 text-xs font-bold mb-3">
+                <Flame size={14} aria-hidden="true" />
+                {t('home.fallbackTrendingBadge')}
+              </span>
             )}
-            <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold font-heading mb-3 leading-tight drop-shadow-md text-white line-clamp-2">
+
+            <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold font-heading mb-2.5 leading-tight drop-shadow-md text-white line-clamp-2">
               {activeSlide?.title}
             </h1>
-            <p className="text-gray-200 text-sm md:text-base mb-6 max-w-md line-clamp-2 md:line-clamp-3 drop-shadow">
+
+            {/* Metadata Pills: Chapter, Rating, Views (F01 & F02) */}
+            <div className="flex flex-wrap items-center gap-2 mb-3 text-xs font-semibold text-gray-100">
+              {activeSlide?.chapterLabel && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/15 border border-white/20">
+                  <BookOpen size={12} aria-hidden="true" />
+                  {activeSlide.chapterLabel}
+                </span>
+              )}
+              {activeSlide?.rating && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/15 border border-white/20">
+                  <Star size={12} className="text-amber-300 fill-amber-300" aria-hidden="true" />
+                  {activeSlide.rating}
+                </span>
+              )}
+              {activeSlide?.views && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/15 border border-white/20">
+                  <Eye size={12} aria-hidden="true" />
+                  {activeSlide.views}
+                </span>
+              )}
+            </div>
+
+            <p className="text-gray-200 text-sm md:text-base mb-5 max-w-md line-clamp-2 md:line-clamp-3 drop-shadow">
               {activeSlide?.description}
             </p>
+
+            {/* Progress Bar 6 px khusus Dynamic Hero Banner / Continue Reading (F01) */}
+            {activeSlide?.isContinue && typeof activeSlide.progressPercent === 'number' && (
+              <div className="w-full max-w-md mb-5 flex flex-col gap-1.5">
+                <div className="flex items-center justify-between text-xs font-semibold text-gray-200">
+                  <span>{t('home.progressLabel')}</span>
+                  <span className="text-amber-200">{activeSlide.progressPercent}%</span>
+                </div>
+                <div
+                  role="progressbar"
+                  aria-label={t('home.progressLabel')}
+                  aria-valuenow={activeSlide.progressPercent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  className="w-full h-[6px] rounded-full bg-white/20 overflow-hidden"
+                >
+                  <div
+                    className="h-full rounded-full bg-amber-300 transition-all duration-300"
+                    style={{ width: `${activeSlide.progressPercent}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center gap-3">
               <Link
                 to={activeSlide?.url || '#'}
                 className="inline-flex items-center justify-center gap-2 min-h-12 bg-[#F4EFE6] text-[#1F2544] px-6 py-3 rounded-lg font-bold hover:bg-white transition-colors shadow-sm text-sm md:text-base"
               >
-                {activeSlide?.isContinue && <Play size={16} className="fill-current" aria-hidden="true" />}
+                {(activeSlide?.isContinue || activeSlide?.badgeKind === 'creator') && (
+                  <Play size={16} className="fill-current" aria-hidden="true" />
+                )}
                 {activeSlide?.ctaLabel}
               </Link>
               {activeSlide?.detailUrl && (
@@ -286,15 +405,18 @@ export const Home: React.FC = () => {
             ))}
           </div>
 
-          {/* Decorative background blur */}
-          <div
-            className="absolute top-0 right-0 w-full md:w-2/3 h-full opacity-35 blur-3xl scale-150 pointer-events-none transition-all duration-1000 ease-in-out"
-            style={{
-              backgroundImage: `url(${activeSlide?.cover})`,
-              backgroundSize: 'cover',
-              backgroundPosition: 'center',
-            }}
-          />
+          {/* Semi-transparent MC / Comic Artwork Backdrop (samar namun tetap tajam & hidup, bukan abu polos) */}
+          {activeSlide?.cover && (
+            <div className="absolute inset-0 pointer-events-none overflow-hidden" aria-hidden="true">
+              <img
+                src={activeSlide.cover}
+                alt=""
+                className="w-full h-full object-cover object-top opacity-40 scale-105 saturate-125 transition-all duration-700 ease-out"
+              />
+              {/* Scrim gradasi sinematik agar teks & progress bar tetap kontras tinggi WCAG AA */}
+              <div className="absolute inset-0 bg-gradient-to-b from-[#0E1424]/85 via-[#141B2D]/68 to-[#0E1424]/88 md:bg-gradient-to-r md:from-[#0E1424]/92 md:via-[#141B2D]/72 md:to-[#141B2D]/35" />
+            </div>
+          )}
         </section>
 
         {/* Search Bar */}
@@ -320,11 +442,15 @@ export const Home: React.FC = () => {
                   h.lastChapterNumber !== null
                     ? `/read/${h.comicId}/${h.lastChapterNumber}`
                     : `/comic/${h.comicId}`;
+                const pct =
+                  typeof h.progressPercent === 'number'
+                    ? Math.max(5, Math.min(100, Math.round(h.progressPercent)))
+                    : 30;
                 return (
-                  <Link key={h.comicId} to={targetUrl} className="w-32 sm:w-36 shrink-0">
+                  <Link key={h.comicId} to={targetUrl} className="w-36 sm:w-40 shrink-0 flex flex-col gap-1.5">
                     <ComicCard
                       title={h.title}
-                      cover={h.cover || 'https://placehold.co/400x600'}
+                      cover={h.cover || '/assets/Poster_1.jpeg'}
                       episode={
                         h.lastChapterNumber !== null
                           ? t('home.resumeChapter', { chapter: h.lastChapterNumber })
@@ -337,6 +463,12 @@ export const Home: React.FC = () => {
                       }
                       hideStats
                     />
+                    <div className="w-full h-[6px] rounded-full bg-ink/15 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-primary transition-all"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
                   </Link>
                 );
               })}

@@ -19,12 +19,12 @@
 :root[data-theme="dark"] {
   --color-primary: #34437A;
   --color-primary-hover: #445696;
-  --color-background: #14161D;
-  --color-surface: #1E222D;
+  --color-background: #141B2D;
+  --color-surface: #1C253D;
   --color-ink: #F3F0EA;
   --color-ink-muted: #B8C0CC;
-  --color-nav: #0F1322;
-  --color-line: rgba(243, 240, 234, 0.16);
+  --color-nav: #0E1424;
+  --color-line: rgba(243, 240, 234, 0.18);
 }
 
 :root[data-theme="dark"][data-dark-intensity="amoled"] {

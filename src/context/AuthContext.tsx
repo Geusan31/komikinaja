@@ -88,13 +88,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return buildUser(authUser, data ?? undefined);
     };
 
-    // Sesi awal saat aplikasi dibuka.
-    client.auth.getSession().then(async ({ data: { session } }) => {
-      if (session?.user) {
-        setUser(await loadProfile(session.user));
+    let settled = false;
+    const finishLoading = () => {
+      if (!settled) {
+        settled = true;
+        setLoading(false);
       }
-      setLoading(false);
-    });
+    };
+
+    // Guard timeout agar aplikasi tidak blank jika Supabase sedang paused/offline
+    const safetyTimer = window.setTimeout(finishLoading, 2500);
+
+    // Sesi awal saat aplikasi dibuka.
+    client.auth
+      .getSession()
+      .then(async ({ data: { session } }) => {
+        if (session?.user) {
+          try {
+            setUser(await loadProfile(session.user));
+          } catch {
+            setUser(buildUser(session.user));
+          }
+        }
+        finishLoading();
+      })
+      .catch(finishLoading);
 
     // Sinkronkan setiap kali status auth berubah (login/logout/token refresh).
     const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
@@ -103,10 +121,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } else {
         setUser(null);
       }
-      setLoading(false);
+      finishLoading();
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      window.clearTimeout(safetyTimer);
+      subscription.unsubscribe();
+    };
   }, []);
 
   const login = async (email: string, password: string): Promise<AuthResult> => {

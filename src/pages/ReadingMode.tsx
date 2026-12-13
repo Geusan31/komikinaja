@@ -27,7 +27,7 @@ import {
   type CreatorChapter,
 } from '../services/creatorComics';
 import { recordChapterView } from '../services/analytics';
-import { recordChapterRead } from '../services/history';
+import { recordChapterRead, updateChapterScrollProgress } from '../services/history';
 import { isChapterUnlocked, unlockChapter, getCoinBalance } from '../services/wallet';
 import { Button } from '../components/Button';
 
@@ -58,11 +58,12 @@ export const ReadingMode: React.FC = () => {
   const [unlocking, setUnlocking] = useState(false);
   const [unlockError, setUnlockError] = useState('');
 
-  // Pengaturan baca, bottom sheet, & auto-dimming (> 3 detik di mode gelap)
+  // Pengaturan baca, bottom sheet, & auto-hide saat scroll + tap-to-reveal (F08)
   const [zoom, setZoom] = useState(100);
   const [showSettings, setShowSettings] = useState(false);
-  const [isIdle, setIsIdle] = useState(false);
+  const [navVisible, setNavVisible] = useState(true);
   const restoredRef = React.useRef(false);
+  const lastScrollYRef = React.useRef(0);
 
   // Muat konten sesuai sumber.
   useEffect(() => {
@@ -113,6 +114,9 @@ export const ReadingMode: React.FC = () => {
         chapterId: current.id,
         chapterNumber: current.number,
         chapterTitle: current.title,
+        totalChapters: ch.length,
+        rating: data.rating ?? '4.9',
+        views: data.views ?? '12.4K',
       });
       const { data: pageUrls, error } = await getChapterPages(current.id);
       if (cancelled) return false;
@@ -144,53 +148,61 @@ export const ReadingMode: React.FC = () => {
     }
   }, [loading, loadError, isCreator, id, episode]);
 
-  // Ingat posisi: simpan saat scroll (debounce) dan saat meninggalkan halaman.
+  // Ingat posisi & perbarui persentase progres baca lokal saat scroll (F03).
   useEffect(() => {
     if (!isCreator || !id || !episode) return;
     const key = posKey(id, episode);
+    const chNum = Number(episode);
     let timeout: number | undefined;
+    const computeScrollPct = () => {
+      const scrollable = document.documentElement.scrollHeight - window.innerHeight;
+      if (scrollable <= 0) return 100;
+      return Math.round((window.scrollY / scrollable) * 100);
+    };
     const save = () => {
       window.clearTimeout(timeout);
       timeout = window.setTimeout(() => {
         window.localStorage.setItem(key, String(window.scrollY));
+        if (Number.isFinite(chNum)) {
+          updateChapterScrollProgress(id, chNum, computeScrollPct(), chapters.length || null);
+        }
       }, 200);
     };
-    const saveNow = () => window.localStorage.setItem(key, String(window.scrollY));
+    const saveNow = () => {
+      window.localStorage.setItem(key, String(window.scrollY));
+      if (Number.isFinite(chNum)) {
+        updateChapterScrollProgress(id, chNum, computeScrollPct(), chapters.length || null);
+      }
+    };
     window.addEventListener('scroll', save, { passive: true });
     window.addEventListener('beforeunload', saveNow);
     return () => {
       window.removeEventListener('scroll', save);
       window.removeEventListener('beforeunload', saveNow);
-      window.localStorage.setItem(key, String(window.scrollY));
+      saveNow();
     };
-  }, [isCreator, id, episode]);
+  }, [isCreator, id, episode, chapters.length]);
 
-  // Auto-dimming tombol melayang bila tidak disentuh > 3 detik di mode gelap
+  // Auto-hide navigasi melayang saat scroll turun; tampil kembali di ujung bawah atau saat tap kanvas (F08)
   useEffect(() => {
-    if (!isDark) return;
-    let dimTimer = window.setTimeout(() => setIsIdle(true), 3000);
+    lastScrollYRef.current = window.scrollY;
+    const onScroll = () => {
+      const currentY = window.scrollY;
+      const delta = currentY - lastScrollYRef.current;
+      const nearBottom =
+        window.innerHeight + currentY >= document.documentElement.scrollHeight - 160;
 
-    const wake = () => {
-      setIsIdle(false);
-      window.clearTimeout(dimTimer);
-      dimTimer = window.setTimeout(() => setIsIdle(true), 3000);
+      if (nearBottom || currentY < 48) {
+        setNavVisible(true);
+      } else if (delta > 12) {
+        setNavVisible(false);
+      }
+      lastScrollYRef.current = currentY;
     };
 
-    window.addEventListener('pointerdown', wake, { passive: true });
-    window.addEventListener('pointermove', wake, { passive: true });
-    window.addEventListener('touchstart', wake, { passive: true });
-    window.addEventListener('keydown', wake);
-    window.addEventListener('scroll', wake, { passive: true });
-
-    return () => {
-      window.clearTimeout(dimTimer);
-      window.removeEventListener('pointerdown', wake);
-      window.removeEventListener('pointermove', wake);
-      window.removeEventListener('touchstart', wake);
-      window.removeEventListener('keydown', wake);
-      window.removeEventListener('scroll', wake);
-    };
-  }, [isDark]);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   // Tutup bottom sheet dengan tombol Escape
   useEffect(() => {
@@ -202,7 +214,7 @@ export const ReadingMode: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showSettings]);
 
-  const controlsDimmed = isDark && isIdle && !showSettings;
+  const controlsHidden = !navVisible && !showSettings;
 
   const currentNumber = Number(episode);
   const chapterIndex = chapters.findIndex((c) => c.number === currentNumber);
@@ -251,6 +263,9 @@ export const ReadingMode: React.FC = () => {
         chapterId: lockedChapter.id,
         chapterNumber: lockedChapter.number,
         chapterTitle: lockedChapter.title,
+        totalChapters: chapters.length,
+        rating: comic.rating ?? '4.9',
+        views: comic.views ?? '12.4K',
       });
       const { data: pageUrls } = await getChapterPages(lockedChapter.id);
       if (pageUrls) setPages(pageUrls);
@@ -265,12 +280,16 @@ export const ReadingMode: React.FC = () => {
   const pageBackgroundClass = isDark
     ? darkIntensity === 'amoled'
       ? 'bg-black'
-      : 'bg-[#14161D]'
+      : 'bg-[#141B2D]'
     : 'bg-background';
 
-  const floatingBtnClass = isDark
-    ? 'bg-[#1E222D]/95 text-[#F3F0EA] border-white/25 hover:bg-[#2A3040]'
-    : 'bg-[#1F2544]/92 text-white border-[#1F2544] hover:bg-[#161A30]';
+  const floatingBtnActiveClass = isDark
+    ? 'bg-[#1C253D]/95 text-[#F3F0EA] border-white/30 hover:bg-[#273352] cursor-pointer'
+    : 'bg-[#1F2544]/95 text-white border-white/30 hover:bg-[#161A30] cursor-pointer';
+
+  const floatingBtnDisabledClass = isDark
+    ? 'bg-[#1C253D]/45 text-[#F3F0EA]/45 border-white/15 cursor-not-allowed'
+    : 'bg-[#1F2544]/40 text-white/60 border-white/20 cursor-not-allowed';
 
   return (
     <div className={`min-h-screen flex flex-col relative ${pageBackgroundClass}`}>
@@ -351,8 +370,8 @@ export const ReadingMode: React.FC = () => {
             </div>
 
             <div className="flex flex-col gap-1 items-center">
-              <span className="text-[11px] font-semibold text-ink-muted bg-ink/10 px-2.5 py-0.5 rounded-md">
-                Simulasi • Sandbox
+              <span className="text-[11px] font-bold text-ink-muted bg-ink/10 px-2.5 py-0.5 rounded-md">
+                DEMO • Simulasi (Tanpa Uang Nyata)
               </span>
               <h1 className="text-2xl font-bold font-heading text-ink mt-1">
                 Chapter Khusus Koin
@@ -438,8 +457,8 @@ export const ReadingMode: React.FC = () => {
           </div>
         </main>
       ) : (
-        /* Karya creator — tampilkan halaman nyata + navigasi Thumb-Zone */
-        <main className="flex-1 w-full pb-24">
+        /* Karya creator — kanvas panel netral (F04) + tap-to-reveal (F08) + Curved Ergonomic Buttons (F06/F07) */
+        <main className="flex-1 w-full pb-28">
           {pages.length === 0 ? (
             <div className="flex flex-col items-center justify-center p-10 gap-3 text-center">
               <BookOpen size={28} className="text-ink" aria-hidden="true" />
@@ -447,8 +466,17 @@ export const ReadingMode: React.FC = () => {
               <p className="text-sm text-ink-muted">{t('read.noPagesDesc')}</p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <div style={{ width: `${zoom}%` }} className="mx-auto flex flex-col">
+            <div
+              onClick={() => setNavVisible((v) => !v)}
+              role="region"
+              aria-label={t('read.tapRevealHint')}
+              className="w-full overflow-x-auto bg-neutral-100 dark:bg-neutral-950/60 py-2 cursor-pointer"
+            >
+              {/* Kanvas panel komik selalu netral agar warna ilustrasi tidak berubah */}
+              <div
+                style={{ width: `${zoom}%` }}
+                className="mx-auto max-w-3xl flex flex-col bg-white shadow-sm"
+              >
                 {pages.map((url, i) => (
                   <img
                     key={`${url}-${i}`}
@@ -456,7 +484,7 @@ export const ReadingMode: React.FC = () => {
                     alt={`${t('read.chapterLabel')} ${episode} — ${i + 1}`}
                     loading={i === 0 ? 'eager' : 'lazy'}
                     draggable={false}
-                    className="w-full h-auto select-none"
+                    className="w-full h-auto select-none block"
                   />
                 ))}
               </div>
@@ -468,65 +496,85 @@ export const ReadingMode: React.FC = () => {
             aria-label={t('detail.chapters')}
             className="w-full max-w-3xl mx-auto px-4 py-8 flex items-center justify-between gap-4"
           >
-            {prevChapter ? (
-              <Button
-                variant="secondary"
-                size="md"
-                onClick={() => handleGoToChapter(prevChapter.number)}
-                className="min-h-12"
-              >
-                <ChevronLeft size={18} aria-hidden="true" /> {t('read.prevChapter')}
-              </Button>
-            ) : (
-              <span />
-            )}
+            <Button
+              variant="secondary"
+              size="md"
+              disabled={!prevChapter}
+              onClick={() => prevChapter && handleGoToChapter(prevChapter.number)}
+              className="min-h-12"
+            >
+              <ChevronLeft size={18} aria-hidden="true" /> {t('read.prevChapter')}
+            </Button>
             <span className="text-sm font-semibold text-ink-muted">
               {chapterIndex >= 0 ? `${chapterIndex + 1} / ${chapters.length}` : ''}
             </span>
-            {nextChapter ? (
-              <Button
-                variant="primary"
-                size="md"
-                onClick={() => handleGoToChapter(nextChapter.number)}
-                className="min-h-12"
-              >
-                {t('read.nextChapter')} <ChevronRight size={18} aria-hidden="true" />
-              </Button>
-            ) : (
-              <span />
-            )}
+            <Button
+              variant="primary"
+              size="md"
+              disabled={!nextChapter}
+              onClick={() => nextChapter && handleGoToChapter(nextChapter.number)}
+              className="min-h-12"
+            >
+              {t('read.nextChapter')} <ChevronRight size={18} aria-hidden="true" />
+            </Button>
           </nav>
 
-          {/* Curved Ergonomic Thumb-Zone Floating Buttons (>= 48x48 px, auto-dimming > 3s saat gelap) */}
-          {prevChapter && (
-            <button
-              type="button"
-              onClick={() => handleGoToChapter(prevChapter.number)}
-              onFocus={() => setIsIdle(false)}
-              aria-label={`${t('read.prevChapter')} (${t('read.prevShort', { chapter: prevChapter.number })})`}
-              className={`fixed left-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 min-w-12 min-h-12 px-4 py-3 rounded-r-full rounded-l-2xl border backdrop-blur-md shadow-xl flex items-center gap-1.5 text-sm font-bold cursor-pointer transition-all duration-500 ${floatingBtnClass} ${
-                controlsDimmed ? 'opacity-30' : 'opacity-100'
-              }`}
-            >
-              <ChevronLeft size={20} aria-hidden="true" />
-              <span>{t('read.prevShort', { chapter: prevChapter.number })}</span>
-            </button>
-          )}
+          {/* Curved Ergonomic Thumb-Zone Floating Buttons (F06: >=52x52px, F07: subtle border 1px, < Prev / Next >, disabled state, F08: auto-hide & tap-to-reveal) */}
+          <button
+            type="button"
+            disabled={!prevChapter}
+            aria-disabled={!prevChapter}
+            onClick={() => prevChapter && handleGoToChapter(prevChapter.number)}
+            onFocus={() => setNavVisible(true)}
+            title={
+              prevChapter
+                ? `${t('read.prevChapter')} (Ch. ${prevChapter.number})`
+                : t('read.firstChapter')
+            }
+            aria-label={
+              prevChapter
+                ? `${t('read.prevChapter')} (Ch. ${prevChapter.number})`
+                : t('read.firstChapter')
+            }
+            className={`fixed left-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 min-w-[56px] min-h-[56px] px-4 py-2.5 rounded-r-full rounded-l-2xl border backdrop-blur-md shadow-xl flex flex-col items-start justify-center transition-all duration-300 ${
+              prevChapter ? floatingBtnActiveClass : floatingBtnDisabledClass
+            } ${controlsHidden ? 'translate-y-24 opacity-0 pointer-events-none' : 'translate-y-0 opacity-100'}`}
+          >
+            <span className="text-xs font-extrabold tracking-wide leading-tight">
+              {t('read.prevShort')}
+            </span>
+            <span className="text-[10px] opacity-80 leading-tight">
+              {prevChapter ? `Ch. ${prevChapter.number}` : t('read.firstChapter')}
+            </span>
+          </button>
 
-          {nextChapter && (
-            <button
-              type="button"
-              onClick={() => handleGoToChapter(nextChapter.number)}
-              onFocus={() => setIsIdle(false)}
-              aria-label={`${t('read.nextChapter')} (${t('read.nextShort', { chapter: nextChapter.number })})`}
-              className={`fixed right-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 min-w-12 min-h-12 px-4 py-3 rounded-l-full rounded-r-2xl border backdrop-blur-md shadow-xl flex items-center gap-1.5 text-sm font-bold cursor-pointer transition-all duration-500 ${floatingBtnClass} ${
-                controlsDimmed ? 'opacity-30' : 'opacity-100'
-              }`}
-            >
-              <span>{t('read.nextShort', { chapter: nextChapter.number })}</span>
-              <ChevronRight size={20} aria-hidden="true" />
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={!nextChapter}
+            aria-disabled={!nextChapter}
+            onClick={() => nextChapter && handleGoToChapter(nextChapter.number)}
+            onFocus={() => setNavVisible(true)}
+            title={
+              nextChapter
+                ? `${t('read.nextChapter')} (Ch. ${nextChapter.number})`
+                : t('read.lastChapter')
+            }
+            aria-label={
+              nextChapter
+                ? `${t('read.nextChapter')} (Ch. ${nextChapter.number})`
+                : t('read.lastChapter')
+            }
+            className={`fixed right-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 min-w-[56px] min-h-[56px] px-4 py-2.5 rounded-l-full rounded-r-2xl border backdrop-blur-md shadow-xl flex flex-col items-end justify-center transition-all duration-300 ${
+              nextChapter ? floatingBtnActiveClass : floatingBtnDisabledClass
+            } ${controlsHidden ? 'translate-y-24 opacity-0 pointer-events-none' : 'translate-y-0 opacity-100'}`}
+          >
+            <span className="text-xs font-extrabold tracking-wide leading-tight">
+              {t('read.nextShort')}
+            </span>
+            <span className="text-[10px] opacity-80 leading-tight">
+              {nextChapter ? `Ch. ${nextChapter.number}` : t('read.lastChapter')}
+            </span>
+          </button>
         </main>
       )}
 
@@ -605,7 +653,7 @@ export const ReadingMode: React.FC = () => {
               <div className="grid grid-cols-2 gap-2.5">
                 {(
                   [
-                    { key: 'gray', label: t('theme.darkGray'), swatch: 'bg-[#14161D]' },
+                    { key: 'gray', label: t('theme.darkGray'), swatch: 'bg-[#141B2D]' },
                     { key: 'amoled', label: t('theme.amoled'), swatch: 'bg-black' },
                   ] as { key: DarkIntensity; label: string; swatch: string }[]
                 ).map((item) => {
@@ -649,11 +697,9 @@ export const ReadingMode: React.FC = () => {
               </div>
             )}
 
-            {isDark && (
-              <p className="text-xs text-ink-muted bg-background/70 rounded-lg px-3 py-2 border border-[var(--color-line)]">
-                {t('read.dimHint')}
-              </p>
-            )}
+            <p className="text-xs text-ink-muted bg-background/70 rounded-lg px-3 py-2 border border-[var(--color-line)]">
+              {t('read.dimHint')}
+            </p>
           </div>
         </div>
       )}

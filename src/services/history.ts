@@ -14,7 +14,30 @@ export interface HistoryEntry {
   lastChapterNumber: number | null;
   lastChapterId: string | null;
   lastChapterTitle: string | null;
+  totalChapters?: number | null;
+  progressPercent?: number | null;
+  rating?: string | null;
+  views?: string | null;
 }
+
+/** Hitung persentase progres baca (0–100) berdasarkan chapter aktif, total chapter, & posisi scroll. */
+export const computeReadingProgressPercent = (
+  chapterNumber: number | null,
+  totalChapters?: number | null,
+  scrollPercent = 0,
+): number => {
+  const clampedScroll = Math.max(0, Math.min(100, Math.round(scrollPercent)));
+  if (chapterNumber === null || !Number.isFinite(chapterNumber) || chapterNumber <= 0) {
+    return clampedScroll;
+  }
+  if (totalChapters && totalChapters > 0) {
+    const completedChapters = Math.max(0, chapterNumber - 1);
+    const inChapterFraction = Math.max(0.2, clampedScroll / 100);
+    const raw = ((completedChapters + inChapterFraction) / totalChapters) * 100;
+    return Math.max(8, Math.min(100, Math.round(raw)));
+  }
+  return Math.max(15, clampedScroll);
+};
 
 export interface HistoryRow {
   comic_id: string;
@@ -159,6 +182,10 @@ export const mergeHistoryWithLocal = (
         : (existing.lastChapterNumber ?? loc.lastChapterNumber),
       lastChapterId: existing.lastChapterId ?? loc.lastChapterId,
       lastChapterTitle: existing.lastChapterTitle ?? loc.lastChapterTitle,
+      totalChapters: existing.totalChapters ?? loc.totalChapters ?? null,
+      progressPercent: loc.progressPercent ?? existing.progressPercent ?? null,
+      rating: existing.rating ?? loc.rating ?? null,
+      views: existing.views ?? loc.views ?? null,
     });
   }
 
@@ -174,18 +201,31 @@ const upsertLocalHistory = (entry: {
   lastChapterNumber?: number | null;
   lastChapterId?: string | null;
   lastChapterTitle?: string | null;
+  totalChapters?: number | null;
+  progressPercent?: number | null;
+  rating?: string | null;
+  views?: string | null;
 }): void => {
   const list = readLocalHistory();
   const prev = list.find((item) => item.comicId === entry.comicId);
+  const nextChapterNumber =
+    entry.lastChapterNumber !== undefined
+      ? entry.lastChapterNumber
+      : (prev?.lastChapterNumber ?? null);
+  const nextTotalChapters =
+    entry.totalChapters !== undefined ? entry.totalChapters : (prev?.totalChapters ?? null);
+  const nextProgress =
+    entry.progressPercent !== undefined
+      ? entry.progressPercent
+      : (prev?.progressPercent ??
+        computeReadingProgressPercent(nextChapterNumber, nextTotalChapters, 0));
+
   const nextEntry: HistoryEntry = {
     comicId: entry.comicId,
     title: entry.title,
     cover: entry.cover ?? prev?.cover ?? null,
     lastViewedAt: new Date().toISOString(),
-    lastChapterNumber:
-      entry.lastChapterNumber !== undefined
-        ? entry.lastChapterNumber
-        : (prev?.lastChapterNumber ?? null),
+    lastChapterNumber: nextChapterNumber,
     lastChapterId:
       entry.lastChapterId !== undefined
         ? entry.lastChapterId
@@ -194,10 +234,36 @@ const upsertLocalHistory = (entry: {
       entry.lastChapterTitle !== undefined
         ? entry.lastChapterTitle
         : (prev?.lastChapterTitle ?? null),
+    totalChapters: nextTotalChapters,
+    progressPercent: nextProgress,
+    rating: entry.rating !== undefined ? entry.rating : (prev?.rating ?? null),
+    views: entry.views !== undefined ? entry.views : (prev?.views ?? null),
   };
 
   const filtered = list.filter((item) => item.comicId !== entry.comicId);
   writeLocalHistory([nextEntry, ...filtered]);
+};
+
+/** Perbarui persentase progres baca lokal saat pengguna menggulir halaman di Viewer (F03). */
+export const updateChapterScrollProgress = (
+  comicId: string,
+  chapterNumber: number,
+  scrollPercent: number,
+  totalChapters?: number | null,
+): void => {
+  const list = readLocalHistory();
+  const idx = list.findIndex((item) => item.comicId === comicId);
+  if (idx === -1) return;
+  const current = list[idx];
+  const resolvedTotal = totalChapters ?? current.totalChapters ?? null;
+  const computed = computeReadingProgressPercent(chapterNumber, resolvedTotal, scrollPercent);
+  list[idx] = {
+    ...current,
+    totalChapters: resolvedTotal,
+    progressPercent: Math.max(current.progressPercent ?? 0, computed),
+    lastViewedAt: new Date().toISOString(),
+  };
+  writeLocalHistory(list);
 };
 
 const addLocalReadChapter = (comicId: string, chapterId: string, chapterNumber: number): void => {
@@ -252,6 +318,9 @@ export const recordChapterRead = async (input: {
   chapterId: string;
   chapterNumber: number;
   chapterTitle?: string | null;
+  totalChapters?: number | null;
+  rating?: string | null;
+  views?: string | null;
 }): Promise<void> => {
   upsertLocalHistory({
     comicId: input.comicId,
@@ -260,6 +329,10 @@ export const recordChapterRead = async (input: {
     lastChapterNumber: input.chapterNumber,
     lastChapterId: input.chapterId,
     lastChapterTitle: input.chapterTitle ?? null,
+    totalChapters: input.totalChapters ?? null,
+    progressPercent: computeReadingProgressPercent(input.chapterNumber, input.totalChapters, 25),
+    rating: input.rating ?? null,
+    views: input.views ?? null,
   });
   addLocalReadChapter(input.comicId, input.chapterId, input.chapterNumber);
 

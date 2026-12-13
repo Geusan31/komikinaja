@@ -27,8 +27,14 @@ describe('ThemeContext — Auto Dark Mode berbasis waktu lokal', () => {
     const nightDate = new Date(2026, 10, 15, 21, 0);
     const dayDate = new Date(2026, 10, 15, 14, 0);
 
-    expect(resolveTheme('light', nightDate)).toBe('light');
-    expect(resolveTheme('dark', dayDate)).toBe('dark');
+    expect(resolveTheme('light', nightDate, true)).toBe('light');
+    expect(resolveTheme('dark', dayDate, false)).toBe('dark');
+  });
+
+  it('resolveTheme mengikuti prefers-color-scheme: dark saat siang hari di mode auto', () => {
+    const dayDate = new Date(2026, 10, 15, 14, 0);
+    expect(resolveTheme('auto', dayDate, true)).toBe('dark');
+    expect(resolveTheme('auto', dayDate, false)).toBe('light');
   });
 });
 

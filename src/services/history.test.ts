@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  computeReadingProgressPercent,
   mapHistoryRow,
   mapReadChapterRows,
   mergeHistoryWithLocal,
@@ -91,6 +92,12 @@ describe('history service — pemetaan progres baca tingkat chapter', () => {
     expect(merged[1].lastChapterNumber).toBe(7);
     expect(merged[1].lastChapterId).toBe('ch-7');
     expect(merged[1].lastChapterTitle).toBe('Bab 7');
+  });
+
+  it('menghitung persentase progres baca dari chapter aktif dan scroll', () => {
+    expect(computeReadingProgressPercent(1, 4, 0)).toBe(8);
+    expect(computeReadingProgressPercent(2, 4, 100)).toBe(50);
+    expect(computeReadingProgressPercent(4, 4, 100)).toBe(100);
   });
 });
 
