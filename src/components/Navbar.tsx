@@ -25,10 +25,12 @@ export const Navbar: React.FC = () => {
     updateBalance();
     window.addEventListener('storage', updateBalance);
     window.addEventListener('focus', updateBalance);
+    window.addEventListener('komikinaja:wallet-changed', updateBalance);
     return () => {
       cancelled = true;
       window.removeEventListener('storage', updateBalance);
       window.removeEventListener('focus', updateBalance);
+      window.removeEventListener('komikinaja:wallet-changed', updateBalance);
     };
   }, [user]);
 

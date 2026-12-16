@@ -321,8 +321,18 @@ export const WalletPage: React.FC = () => {
         setTxLoading(false);
       }
     });
+    const refresh = () => {
+      getCoinBalance(user.id).then((b) => {
+        if (!cancelled) setBalance(b);
+      });
+      getUserTransactions(user.id).then((txs) => {
+        if (!cancelled) setTransactions(txs);
+      });
+    };
+    window.addEventListener('komikinaja:wallet-changed', refresh);
     return () => {
       cancelled = true;
+      window.removeEventListener('komikinaja:wallet-changed', refresh);
     };
   }, [user]);
 

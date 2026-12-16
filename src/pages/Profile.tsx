@@ -102,6 +102,16 @@ export const Profile: React.FC = () => {
     return () => { cancelled = true; };
   }, [activeTab, isAuthor, user?.id]);
 
+  // Segarkan ringkasan pendapatan saat ada pembelian chapter / tip baru.
+  useEffect(() => {
+    if (!user?.id) return;
+    const refresh = () => {
+      getCreatorEarningsSummary(user.id).then(setCreatorEarnings);
+    };
+    window.addEventListener('komikinaja:wallet-changed', refresh);
+    return () => window.removeEventListener('komikinaja:wallet-changed', refresh);
+  }, [user?.id]);
+
   // Muat komunitas yang diikuti saat tab KOMUNITAS dibuka.
   useEffect(() => {
     if (activeTab !== 'KOMUNITAS' || !user) return;

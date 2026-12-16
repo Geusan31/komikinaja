@@ -58,9 +58,20 @@ const getLocalCoins = (userId: string): number => {
   return Number(val) || 0;
 };
 
+/**
+ * Kabari seluruh UI (Navbar, dompet, profil) bahwa saldo koin berubah.
+ * Event `storage` tidak terpicu di tab yang sama, jadi kita pakai event
+ * kustom agar saldo langsung ter-update tanpa reload.
+ */
+export const notifyWalletChanged = (): void => {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new Event('komikinaja:wallet-changed'));
+};
+
 const setLocalCoins = (userId: string, coins: number): void => {
   if (typeof window === 'undefined') return;
   window.localStorage.setItem(LOCAL_WALLET_PREFIX + userId, String(Math.max(0, coins)));
+  notifyWalletChanged();
 };
 
 const getLocalTransactions = (userId: string): Transaction[] => {
@@ -150,9 +161,6 @@ export const topUpCoinsDemo = async (
   if (!userId) return { success: false, newBalance: 0, error: 'User tidak ditemukan' };
 
   const totalAdded = pkg.coinAmount + (pkg.bonusCoins || 0);
-  const current = getLocalCoins(userId);
-  const newBal = current + totalAdded;
-  setLocalCoins(userId, newBal);
 
   const tx: Transaction = {
     id: 'demo-tx-' + crypto.randomUUID(),
@@ -165,56 +173,59 @@ export const topUpCoinsDemo = async (
     metadata: { packageName: pkg.name, bonusCoins: pkg.bonusCoins || 0 },
     createdAt: new Date().toISOString(),
   };
-  addLocalTransaction(userId, tx);
 
+  // Jalur utama: RPC atomik di Supabase.
   if (supabase) {
-    try {
-      await supabase.from('wallets').upsert({
-        user_id: userId,
-        wallet_type: 'reader',
-        balance_coins: newBal,
-        updated_at: new Date().toISOString(),
-      });
-      await supabase.from('transactions').insert({
-        id: tx.id,
-        transaction_type: 'top_up',
-        status: 'succeeded',
-        actor_user_id: userId,
-        coin_amount: totalAdded,
-        gross_amount_idr: pkg.priceIdr,
-        is_demo: true,
-        metadata: tx.metadata,
-      });
-    } catch {
-      // Abaikan bila skema belum dieksekusi di Supabase
+    const { data, error } = await supabase.rpc('top_up_demo', { p_package_id: pkg.id });
+    if (!error && data) {
+      const res = data as { success?: boolean; newBalance?: number; error?: string | null };
+      if (res.success) {
+        const newBal = Number(res.newBalance ?? 0);
+        setLocalCoins(userId, newBal);
+        addLocalTransaction(userId, tx);
+        return { success: true, newBalance: newBal, error: null };
+      }
+      return {
+        success: false,
+        newBalance: Number(res.newBalance ?? 0),
+        error: res.error ?? 'Gagal melakukan top-up.',
+      };
     }
   }
 
+  // Fallback lokal (offline / migrasi 0009 belum dijalankan).
+  const current = getLocalCoins(userId);
+  const newBal = current + totalAdded;
+  setLocalCoins(userId, newBal);
+  addLocalTransaction(userId, tx);
   return { success: true, newBalance: newBal, error: null };
 };
 
 /** Cek apakah chapter sudah di-unlock oleh user */
 export const isChapterUnlocked = async (userId: string, chapterId: string): Promise<boolean> => {
   if (!userId || !chapterId) return false;
-  const localList = getLocalUnlocks(userId);
-  if (localList.includes(chapterId)) return true;
 
-  if (!supabase) return false;
-  try {
-    const { data } = await supabase
-      .from('chapter_unlocks')
-      .select('id')
-      .eq('user_id', userId)
-      .eq('chapter_id', chapterId)
-      .maybeSingle();
-    if (data) {
-      addLocalUnlock(userId, chapterId);
-      return true;
+  // Sumber kebenaran adalah database. Cache lokal hanya dipakai saat offline.
+  if (supabase) {
+    try {
+      const { data, error } = await supabase
+        .from('chapter_unlocks')
+        .select('id')
+        .eq('user_id', userId)
+        .eq('chapter_id', chapterId)
+        .maybeSingle();
+      if (error) return getLocalUnlocks(userId).includes(chapterId);
+      if (data) {
+        addLocalUnlock(userId, chapterId);
+        return true;
+      }
+      return false;
+    } catch {
+      return getLocalUnlocks(userId).includes(chapterId);
     }
-    return false;
-  } catch {
-    return false;
   }
+
+  return getLocalUnlocks(userId).includes(chapterId);
 };
 
 /** Membuka Chapter Premium dengan Koin */
@@ -229,7 +240,42 @@ export const unlockChapter = async (
 ): Promise<{ success: boolean; newBalance: number; error: string | null }> => {
   if (!userId) return { success: false, newBalance: 0, error: 'Silakan masuk terlebih dahulu' };
 
-  // Cegah double billing
+  const tx: Transaction = {
+    id: 'demo-tx-' + crypto.randomUUID(),
+    type: 'chapter_purchase',
+    status: 'succeeded',
+    actorUserId: userId,
+    recipientUserId: creatorId,
+    comicId,
+    comicTitle,
+    chapterId,
+    chapterNumber,
+    coinAmount: priceCoins,
+    isDemo: true,
+    createdAt: new Date().toISOString(),
+  };
+
+  // Jalur utama: RPC atomik (potong saldo + catat transaksi + earning kreator).
+  if (supabase) {
+    const { data, error } = await supabase.rpc('unlock_chapter', { p_chapter_id: chapterId });
+    if (!error && data) {
+      const res = data as { success?: boolean; newBalance?: number; error?: string | null };
+      if (res.success) {
+        const newBal = Number(res.newBalance ?? 0);
+        setLocalCoins(userId, newBal);
+        addLocalUnlock(userId, chapterId);
+        addLocalTransaction(userId, tx);
+        return { success: true, newBalance: newBal, error: null };
+      }
+      return {
+        success: false,
+        newBalance: Number(res.newBalance ?? 0),
+        error: res.error ?? 'Gagal membuka chapter.',
+      };
+    }
+  }
+
+  // Fallback lokal: offline atau migrasi 0009 belum dijalankan.
   const already = await isChapterUnlocked(userId, chapterId);
   if (already) {
     const cur = await getCoinBalance(userId);
@@ -248,64 +294,7 @@ export const unlockChapter = async (
   const newBal = currentCoins - priceCoins;
   setLocalCoins(userId, newBal);
   addLocalUnlock(userId, chapterId);
-
-  const tx: Transaction = {
-    id: 'demo-tx-' + crypto.randomUUID(),
-    type: 'chapter_purchase',
-    status: 'succeeded',
-    actorUserId: userId,
-    recipientUserId: creatorId,
-    comicId,
-    comicTitle,
-    chapterId,
-    chapterNumber,
-    coinAmount: priceCoins,
-    isDemo: true,
-    createdAt: new Date().toISOString(),
-  };
   addLocalTransaction(userId, tx);
-
-  if (supabase) {
-    try {
-      await supabase.from('wallets').upsert({
-        user_id: userId,
-        wallet_type: 'reader',
-        balance_coins: newBal,
-        updated_at: new Date().toISOString(),
-      });
-      await supabase.from('chapter_unlocks').insert({
-        user_id: userId,
-        chapter_id: chapterId,
-      });
-      await supabase.from('transactions').insert({
-        id: tx.id,
-        transaction_type: 'chapter_purchase',
-        status: 'succeeded',
-        actor_user_id: userId,
-        recipient_user_id: creatorId,
-        comic_id: comicId,
-        chapter_id: chapterId,
-        coin_amount: priceCoins,
-        is_demo: true,
-      });
-      if (creatorId) {
-        // Alokasikan pembagian hasil (70% kreator, 30% platform)
-        const creatorCoins = Math.floor(priceCoins * 0.7);
-        const platformCoins = priceCoins - creatorCoins;
-        await supabase.from('creator_earnings').insert({
-          creator_id: creatorId,
-          transaction_id: tx.id,
-          gross_coins: priceCoins,
-          platform_fee_coins: platformCoins,
-          creator_net_coins: creatorCoins,
-          status: 'available',
-        });
-      }
-    } catch {
-      // Supabase fallback
-    }
-  }
-
   return { success: true, newBalance: newBal, error: null };
 };
 
@@ -332,18 +321,6 @@ export const sendAuthorTip = async (input: {
     return { success: false, newBalance: 0, error: 'Jumlah koin harus lebih dari nol.' };
   }
 
-  const current = await getCoinBalance(donorUserId);
-  if (current < coinAmount) {
-    return {
-      success: false,
-      newBalance: current,
-      error: `Saldo koin tidak mencukupi (Butuh ${coinAmount} koin, saldo kamu ${current} koin).`,
-    };
-  }
-
-  const newBal = current - coinAmount;
-  setLocalCoins(donorUserId, newBal);
-
   const txId = 'demo-tx-' + crypto.randomUUID();
   const tx: Transaction = {
     id: txId,
@@ -358,7 +335,6 @@ export const sendAuthorTip = async (input: {
     metadata: { message, isAnonymous: Boolean(isAnonymous) },
     createdAt: new Date().toISOString(),
   };
-  addLocalTransaction(donorUserId, tx);
 
   const supportMsg: SupportMessage = {
     id: 'demo-msg-' + crypto.randomUUID(),
@@ -373,51 +349,48 @@ export const sendAuthorTip = async (input: {
     isAnonymous: Boolean(isAnonymous),
     createdAt: new Date().toISOString(),
   };
-  addLocalSupportMessage(supportMsg);
 
+  // Jalur utama: RPC atomik (potong saldo + tip + earning kreator).
   if (supabase) {
-    try {
-      await supabase.from('wallets').upsert({
-        user_id: donorUserId,
-        wallet_type: 'reader',
-        balance_coins: newBal,
-        updated_at: new Date().toISOString(),
-      });
-      await supabase.from('transactions').insert({
-        id: txId,
-        transaction_type: 'author_tip',
-        status: 'succeeded',
-        actor_user_id: donorUserId,
-        recipient_user_id: creatorId,
-        comic_id: comicId,
-        coin_amount: coinAmount,
-        is_demo: true,
-      });
-      await supabase.from('support_messages').insert({
-        id: supportMsg.id,
-        transaction_id: txId,
-        donor_user_id: donorUserId,
-        creator_id: creatorId,
-        comic_id: comicId,
-        coin_amount: coinAmount,
-        message: supportMsg.message,
-        is_anonymous: Boolean(isAnonymous),
-      });
-      const creatorCoins = Math.floor(coinAmount * 0.7);
-      const platformCoins = coinAmount - creatorCoins;
-      await supabase.from('creator_earnings').insert({
-        creator_id: creatorId,
-        transaction_id: txId,
-        gross_coins: coinAmount,
-        platform_fee_coins: platformCoins,
-        creator_net_coins: creatorCoins,
-        status: 'available',
-      });
-    } catch {
-      // Supabase fallback
+    const { data, error } = await supabase.rpc('send_tip', {
+      p_creator_id: creatorId,
+      p_comic_id: comicId ?? null,
+      p_comic_title: comicTitle ?? null,
+      p_coin_amount: coinAmount,
+      p_message: message ?? null,
+      p_is_anonymous: Boolean(isAnonymous),
+    });
+    if (!error && data) {
+      const res = data as { success?: boolean; newBalance?: number; error?: string | null };
+      if (res.success) {
+        const newBal = Number(res.newBalance ?? 0);
+        setLocalCoins(donorUserId, newBal);
+        addLocalTransaction(donorUserId, tx);
+        addLocalSupportMessage(supportMsg);
+        return { success: true, newBalance: newBal, error: null };
+      }
+      return {
+        success: false,
+        newBalance: Number(res.newBalance ?? 0),
+        error: res.error ?? 'Gagal mengirim dukungan.',
+      };
     }
   }
 
+  // Fallback lokal (offline / migrasi 0009 belum dijalankan).
+  const current = await getCoinBalance(donorUserId);
+  if (current < coinAmount) {
+    return {
+      success: false,
+      newBalance: current,
+      error: `Saldo koin tidak mencukupi (Butuh ${coinAmount} koin, saldo kamu ${current} koin).`,
+    };
+  }
+
+  const newBal = current - coinAmount;
+  setLocalCoins(donorUserId, newBal);
+  addLocalTransaction(donorUserId, tx);
+  addLocalSupportMessage(supportMsg);
   return { success: true, newBalance: newBal, error: null };
 };
 
@@ -470,6 +443,49 @@ export const getSupportWall = async (
 
 /** Ambil Ringkasan Pendapatan Kreator (Creator Wallet) */
 export const getCreatorEarningsSummary = async (creatorId: string): Promise<CreatorEarningsSummary> => {
+  // Sumber utama: tabel creator_earnings (mencakup pembelian chapter & tip).
+  if (supabase) {
+    try {
+      const { data, error } = await supabase
+        .from('creator_earnings')
+        .select('gross_coins, platform_fee_coins, creator_net_coins, status')
+        .eq('creator_id', creatorId);
+
+      if (!error && data) {
+        let grossCoins = 0;
+        let platformFeeCoins = 0;
+        let netCoins = 0;
+        let availablePayoutCoins = 0;
+
+        for (const row of data as Array<{
+          gross_coins: number;
+          platform_fee_coins: number;
+          creator_net_coins: number;
+          status: string;
+        }>) {
+          const gross = Number(row.gross_coins) || 0;
+          const platform = Number(row.platform_fee_coins) || 0;
+          const net = Number(row.creator_net_coins) || 0;
+          grossCoins += gross;
+          platformFeeCoins += platform;
+          netCoins += net;
+          if (row.status === 'available') availablePayoutCoins += net;
+        }
+
+        return {
+          grossCoins,
+          platformFeeCoins,
+          netCoins,
+          availablePayoutCoins,
+          estimatedNetIdr: netCoins * 100,
+        };
+      }
+    } catch {
+      // Jatuh ke perhitungan lokal di bawah.
+    }
+  }
+
+  // Fallback lokal: hanya tip yang tercatat di browser ini.
   const allTips = getAllLocalSupportMessages().filter((m) => m.creatorId === creatorId);
   const grossCoins = allTips.reduce((acc, m) => acc + m.coinAmount, 0);
   const platformFeeCoins = Math.round(grossCoins * 0.3); // 30% platform

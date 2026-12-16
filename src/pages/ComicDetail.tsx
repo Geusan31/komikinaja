@@ -302,6 +302,7 @@ interface ChapterItemProps {
   comicTitle: string;
   creatorId?: string;
   userId?: string;
+  isOwner?: boolean;
   isRead?: boolean;
   isLastRead?: boolean;
 }
@@ -312,6 +313,7 @@ const ChapterItem: React.FC<ChapterItemProps> = ({
   comicTitle,
   creatorId,
   userId,
+  isOwner = false,
   isRead = false,
   isLastRead = false,
 }) => {
@@ -320,13 +322,13 @@ const ChapterItem: React.FC<ChapterItemProps> = ({
   const [showUnlock, setShowUnlock] = useState(false);
 
   useEffect(() => {
-    if (!chapter.isPremium || !userId) return;
+    if (!chapter.isPremium || !userId || isOwner) return;
     let cancelled = false;
     isChapterUnlocked(userId, chapter.id).then(u => { if (!cancelled) setUnlocked(u); });
     return () => { cancelled = true; };
-  }, [chapter.id, chapter.isPremium, userId]);
+  }, [chapter.id, chapter.isPremium, userId, isOwner]);
 
-  const canRead = !chapter.isPremium || unlocked;
+  const canRead = isOwner || !chapter.isPremium || unlocked;
 
   return (
     <>
@@ -363,13 +365,18 @@ const ChapterItem: React.FC<ChapterItemProps> = ({
                   {t('detail.readStatus')}
                 </span>
               )}
-              {chapter.isPremium && (
+              {isOwner && (
+                <span className="px-2 py-0.5 bg-primary/10 text-primary border border-primary/30 rounded-md text-[10px] font-semibold">
+                  {t('detail.ownerBadge')}
+                </span>
+              )}
+              {!isOwner && chapter.isPremium && (
                 <span className="flex items-center gap-1 px-2 py-0.5 bg-ink/10 text-ink border border-[var(--color-line)] rounded-md text-[10px] font-semibold">
                   <Unlock size={10} aria-hidden="true" />
                   Terbuka
                 </span>
               )}
-              {!chapter.isPremium && (
+              {!isOwner && !chapter.isPremium && (
                 <span className="px-2 py-0.5 bg-background text-ink-muted border border-[var(--color-line)] rounded-md text-[10px] font-semibold">
                   {t('detail.freeChapter')}
                 </span>
@@ -822,6 +829,7 @@ export const ComicDetail: React.FC = () => {
                     comicTitle={title}
                     creatorId={creator?.authorId}
                     userId={user?.id}
+                    isOwner={!!user && !!creator && user.id === creator.authorId}
                     isRead={
                       readingProgress.readChapterIds.includes(c.id) ||
                       readingProgress.readChapterNumbers.includes(c.number)

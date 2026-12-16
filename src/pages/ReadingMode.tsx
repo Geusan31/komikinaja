@@ -53,6 +53,10 @@ export const ReadingMode: React.FC = () => {
   // Status chapter premium & lock
   const [isLocked, setIsLocked] = useState(false);
   const [lockedChapter, setLockedChapter] = useState<CreatorChapter | null>(null);
+  // Chapter premium yang mau dibuka lewat klik next/prev (modal di tempat).
+  const [paywallChapter, setPaywallChapter] = useState<CreatorChapter | null>(null);
+  // Penanda episode yang kontennya sudah siap (mencegah flash halaman lama).
+  const [loadedEpisode, setLoadedEpisode] = useState<string | null>(null);
   // Status buka chapter premium untuk chapter prev/next (badge indikator).
   const [unlockedMap, setUnlockedMap] = useState<Record<string, boolean>>({});
 
@@ -75,6 +79,7 @@ export const ReadingMode: React.FC = () => {
         const { data } = await fetchMangaDetail(cid);
         if (cancelled) return false;
         setMangaTitle(data?.title ?? '');
+        setLoadedEpisode(ep);
         return true;
       }
       const chapterNumber = Number(ep);
@@ -94,6 +99,7 @@ export const ReadingMode: React.FC = () => {
         if (!unlocked) {
           setIsLocked(true);
           setLockedChapter(current);
+          setLoadedEpisode(ep);
           return true;
         }
       }
@@ -116,12 +122,16 @@ export const ReadingMode: React.FC = () => {
       if (cancelled) return false;
       if (error) return false;
       setPages(pageUrls);
+      setLoadedEpisode(ep);
       return true;
     };
 
     load().then((ok) => {
       if (cancelled) return;
-      if (!ok) setLoadError(true);
+      if (!ok) {
+        setLoadError(true);
+        setLoadedEpisode(ep);
+      }
       setLoading(false);
     });
 
@@ -250,8 +260,22 @@ export const ReadingMode: React.FC = () => {
     ? `${t('read.chapterLabel')} ${episode} — ${chapterTitle}`
     : `${t('read.chapterLabel')} ${episode}`;
 
-  const handleGoToChapter = (chapterNum: number) => {
+  const handleGoToChapter = async (chapterNum: number) => {
+    const target = chapters.find((c) => c.number === chapterNum) ?? null;
+
+    // Jangan biarkan pembaca masuk chapter premium yang belum dibeli:
+    // tampilkan modal pembayaran di tempat, baru pindah setelah sukses.
+    if (target && target.isPremium && !isOwner) {
+      const known = unlockedMap[target.id];
+      const unlocked = known ?? (await isChapterUnlocked(user?.id || '', target.id));
+      if (!unlocked) {
+        setPaywallChapter(target);
+        return;
+      }
+    }
+
     setLoading(true);
+    setPages([]);
     restoredRef.current = false;
     navigate(`/read/${id}/${chapterNum}`);
   };
@@ -360,7 +384,7 @@ export const ReadingMode: React.FC = () => {
       </header>
 
       {/* Konten */}
-      {loading ? (
+      {loading || loadedEpisode !== episode ? (
         <main className="flex-1 w-full flex flex-col items-center justify-center p-6 gap-3">
           <div className="w-72 h-96 bg-surface rounded-xl animate-pulse" />
           <p className="text-sm text-ink-muted">{t('common.loading')}</p>
@@ -470,7 +494,9 @@ export const ReadingMode: React.FC = () => {
             type="button"
             disabled={!prevChapter}
             aria-disabled={!prevChapter}
-            onClick={() => prevChapter && handleGoToChapter(prevChapter.number)}
+            onClick={() => {
+              if (prevChapter) void handleGoToChapter(prevChapter.number);
+            }}
             onFocus={() => setNavVisible(true)}
             title={
               prevChapter
@@ -503,7 +529,9 @@ export const ReadingMode: React.FC = () => {
             type="button"
             disabled={!nextChapter}
             aria-disabled={!nextChapter}
-            onClick={() => nextChapter && handleGoToChapter(nextChapter.number)}
+            onClick={() => {
+              if (nextChapter) void handleGoToChapter(nextChapter.number);
+            }}
             onFocus={() => setNavVisible(true)}
             title={
               nextChapter
@@ -658,6 +686,27 @@ export const ReadingMode: React.FC = () => {
             </p>
           </div>
         </div>
+      )}
+
+      {/* Modal pembayaran saat next/prev menuju chapter premium terkunci */}
+      {paywallChapter && (
+        <UnlockModal
+          chapter={paywallChapter}
+          comicId={comic?.id ?? id ?? ''}
+          comicTitle={comic?.title ?? ''}
+          creatorId={comic?.authorId}
+          onClose={() => setPaywallChapter(null)}
+          onUnlocked={() => {
+            if (!paywallChapter) return;
+            const target = paywallChapter;
+            setPaywallChapter(null);
+            setUnlockedMap((prev) => ({ ...prev, [target.id]: true }));
+            setLoading(true);
+            setPages([]);
+            restoredRef.current = false;
+            navigate(`/read/${id}/${target.number}`);
+          }}
+        />
       )}
     </div>
   );
