@@ -376,6 +376,11 @@ export const ReadingMode: React.FC = () => {
               {chapterLabel}
             </span>
           )}
+          {!user && (
+            <p className="mt-1 text-xs text-ink-muted">
+              {t('read.historyNudge')}
+            </p>
+          )}
         </div>
 
         {/* Kontrol baca & tombol buka Bottom Sheet Pengaturan */}
