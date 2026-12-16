@@ -485,6 +485,7 @@ export const ReadingMode: React.FC = () => {
                     draggable={false}
                     onError={(e) => {
                       const img = e.currentTarget as HTMLImageElement;
+                      console.warn('[reader] Gagal memuat halaman:', url);
                       img.onerror = null;
                       img.src = 'https://placehold.co/800x1200/EAE3D2/1F2544/png?text=Gambar+tidak+dimuat';
                       img.alt = t('read.imageError');

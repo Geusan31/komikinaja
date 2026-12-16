@@ -223,6 +223,9 @@ export const translations: Translations = {
     'addComic.chapterWord': 'Chapter',
     'addComic.pagesUnit': 'halaman',
     'addComic.readChapter': 'Baca',
+    'addComic.deleteChapter': 'Hapus chapter',
+    'addComic.deleteChapterConfirm': 'Hapus?',
+    'addComic.chapterDeleted': 'Chapter dihapus. Silakan unggah ulang bila perlu.',
     'addComic.viewComic': 'Lihat Karya',
     'addComic.done': 'Selesai',
 
@@ -579,6 +582,9 @@ export const translations: Translations = {
     'addComic.chapterWord': 'Chapter',
     'addComic.pagesUnit': 'pages',
     'addComic.readChapter': 'Read',
+    'addComic.deleteChapter': 'Delete chapter',
+    'addComic.deleteChapterConfirm': 'Delete?',
+    'addComic.chapterDeleted': 'Chapter deleted. Re-upload if needed.',
     'addComic.viewComic': 'View Work',
     'addComic.done': 'Done',
 

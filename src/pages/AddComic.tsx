@@ -3,13 +3,14 @@ import { Navbar } from '../components/Navbar';
 import { Footer } from '../components/Footer';
 import { Button } from '../components/Button';
 import { Input, Textarea } from '../components/Input';
-import { Plus, Info, Eye } from 'lucide-react';
+import { Plus, Info, Eye, Trash2 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useLanguage } from '../context/LanguageContext';
 import { categories } from '../data/dummy';
 import {
   createComic,
   addChapter,
+  deleteChapter,
   getCreatorComic,
   updateComic,
   deleteComic,
@@ -51,6 +52,8 @@ export const AddComic: React.FC = () => {
   const [editSubmitting, setEditSubmitting] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [chapterToDelete, setChapterToDelete] = useState<string | null>(null);
+  const [deletingChapter, setDeletingChapter] = useState(false);
 
   // Mode kelola: muat komik yang sudah ada (?comic=<uuid>).
   useEffect(() => {
@@ -177,6 +180,19 @@ export const AddComic: React.FC = () => {
     setDeleting(false);
     if (err) { setError(err); return; }
     navigate('/profile');
+  };
+
+  const handleDeleteChapter = async (chapterId: string) => {
+    if (!createdId) return;
+    setError('');
+    setSuccess('');
+    setDeletingChapter(true);
+    const { error: err } = await deleteChapter(chapterId);
+    setDeletingChapter(false);
+    setChapterToDelete(null);
+    if (err) { setError(err); return; }
+    setChapters((prev) => prev.filter((c) => c.id !== chapterId));
+    setSuccess(t('addComic.chapterDeleted'));
   };
 
   if (loadingComic) {
@@ -493,12 +509,44 @@ export const AddComic: React.FC = () => {
                           </span>
                         )}
                       </span>
-                      <Link
-                        to={`/read/${createdId}/${c.number}`}
-                        className="text-sm font-bold text-ink hover:underline flex items-center gap-1"
-                      >
-                        <Eye size={16} aria-hidden="true" /> {t('addComic.readChapter')}
-                      </Link>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <Link
+                          to={`/read/${createdId}/${c.number}`}
+                          className="text-sm font-bold text-ink hover:underline flex items-center gap-1"
+                        >
+                          <Eye size={16} aria-hidden="true" /> {t('addComic.readChapter')}
+                        </Link>
+                        {chapterToDelete === c.id ? (
+                          <span className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setChapterToDelete(null)}
+                              disabled={deletingChapter}
+                              className="text-xs font-semibold text-ink-muted hover:underline cursor-pointer disabled:opacity-50"
+                            >
+                              {t('common.back')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteChapter(c.id)}
+                              disabled={deletingChapter}
+                              className="text-xs font-bold text-red-600 hover:underline cursor-pointer disabled:opacity-50"
+                            >
+                              {deletingChapter ? t('common.loading') : t('addComic.deleteChapterConfirm')}
+                            </button>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setChapterToDelete(c.id)}
+                            aria-label={t('addComic.deleteChapter')}
+                            title={t('addComic.deleteChapter')}
+                            className="p-1.5 rounded-md text-red-600 hover:bg-red-500/10 cursor-pointer"
+                          >
+                            <Trash2 size={16} aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
                     </li>
                   ))}
                 </ul>

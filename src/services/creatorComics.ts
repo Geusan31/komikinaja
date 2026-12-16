@@ -86,20 +86,25 @@ const isPdfFile = (file: File): boolean =>
 
 const renderPdfToImages = async (pdfFile: File): Promise<File[]> => {
   const pdfjsLib = await import('pdfjs-dist');
-  // Worker via Vite URL (lazy, hanya saat ada PDF).
+  // Worker di-resolve Vite lewat import `?url` (lazy, hanya saat ada PDF).
+  // `new URL(..., import.meta.url)` tidak andal untuk specifier paket di dev,
+  // jadi pakai `?url` agar aset worker benar-benar di-emit & bisa dimuat.
   if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
-    try {
-      pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-        'pdfjs-dist/build/pdf.worker.min.mjs',
-        import.meta.url,
-      ).toString();
-    } catch {
-      /* fallback tanpa worker */
-    }
+    const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+    pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
   }
 
-  const loadingTask = pdfjsLib.getDocument({ data: await pdfFile.arrayBuffer() });
-  const pdf = await loadingTask.promise;
+  let pdf: Awaited<ReturnType<typeof pdfjsLib.getDocument>['promise']>;
+  try {
+    const loadingTask = pdfjsLib.getDocument({ data: await pdfFile.arrayBuffer() });
+    pdf = await loadingTask.promise;
+  } catch (e) {
+    throw new Error(
+      `Gagal membuka PDF: ${pdfFile.name}. ${e instanceof Error ? e.message : ''}`.trim(),
+      { cause: e },
+    );
+  }
+
   const out: File[] = [];
   for (let p = 1; p <= pdf.numPages; p++) {
     const page = await pdf.getPage(p);
@@ -110,12 +115,15 @@ const renderPdfToImages = async (pdfFile: File): Promise<File[]> => {
     const canvas = document.createElement('canvas');
     canvas.width = Math.ceil(viewport.width);
     canvas.height = Math.ceil(viewport.height);
+    if (canvas.width < 1 || canvas.height < 1) {
+      throw new Error(`Halaman ${p} PDF tidak valid (ukuran 0).`);
+    }
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas tidak tersedia.');
     await page.render({ canvasContext: ctx, canvas, viewport }).promise;
     const blob = await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error('Gagal render halaman PDF.'))),
+        (b) => (b && b.size > 0 ? resolve(b) : reject(new Error(`Gagal render halaman ${p} PDF.`))),
         'image/jpeg',
         0.9,
       );
@@ -523,7 +531,40 @@ export const addChapter = async (
   return { error: null, pdfError };
 };
 
-/** Ambil URL publik halaman-halaman sebuah chapter (terurut). */
+/** Hapus satu chapter beserta halaman & berkas Storage-nya (best-effort). */
+export const deleteChapter = async (chapterId: string): Promise<{ error: string | null }> => {
+  if (!supabase) return { error: 'Supabase belum dikonfigurasi.' };
+  const { data: userData } = await supabase.auth.getUser();
+  const userId = userData.user?.id;
+  if (!userId) return { error: 'Harus login sebagai author.' };
+
+  const { data: chapter, error: fetchErr } = await supabase
+    .from('chapters')
+    .select('id, pdf_path, comic_id, chapter_pages(image_path), comics(author_id)')
+    .eq('id', chapterId)
+    .maybeSingle();
+  if (fetchErr || !chapter) return { error: fetchErr?.message ?? 'Chapter tidak ditemukan.' };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const row = chapter as any;
+  if (row.comics?.author_id !== userId) return { error: 'Bukan pemilik komik.' };
+
+  const paths: string[] = [];
+  if (row.pdf_path) paths.push(row.pdf_path);
+  for (const pg of (row.chapter_pages as { image_path: string }[] | null) ?? []) {
+    if (pg.image_path) paths.push(pg.image_path);
+  }
+
+  const { error: delErr } = await supabase
+    .from('chapters')
+    .delete()
+    .eq('id', chapterId);
+  if (delErr) return { error: delErr.message };
+
+  if (paths.length > 0) {
+    try { await supabase.storage.from(BUCKET).remove(paths); } catch { /* best-effort */ }
+  }
+  return { error: null };
+};
 export const getChapterPages = async (chapterId: string): Promise<{ data: string[]; error: boolean }> => {
   if (!supabase) return { data: [], error: false };
   const { data, error } = await supabase
