@@ -131,7 +131,7 @@ export const UnlockModal: React.FC<UnlockModalProps> = ({
               <span className="text-xs text-ink-muted flex items-center gap-1.5">
                 <Coins size={13} aria-hidden="true" /> {t('read.priceLabel')}
               </span>
-              <span className="font-heading font-bold text-ink">{price} Koin</span>
+              <span className="font-heading font-bold text-ink">{price} {t('common.coinUnit')}</span>
             </div>
 
             {user && balance !== null && (

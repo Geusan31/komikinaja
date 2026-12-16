@@ -138,7 +138,7 @@ const TipModal: React.FC<TipModalProps> = ({
                 <span>Saldo Anda:</span>
                 <span className="font-semibold text-primary flex items-center gap-1">
                   <Coins size={13} className="text-primary/70" />
-                  {balance} Koin
+                  {balance} {t('common.coinUnit')}
                 </span>
               </div>
             )}
