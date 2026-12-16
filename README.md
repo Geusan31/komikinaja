@@ -1,73 +1,118 @@
-# React + TypeScript + Vite
+# KomikinAja — Baca Komik Online
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Platform baca komik online (manga / manhwa / manhua) berbahasa Indonesia. Dirancang sebagai prototipe usability dengan fitur akun & peran, katalog komik, mode baca, favorit & riwayat, komunitas, studio kreator, dan dompet koin (demo).
 
-Currently, two official plugins are available:
+## Tech Stack
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- [React 19](https://react.dev/) + [TypeScript](https://www.typescriptlang.org/)
+- [Vite 8](https://vite.dev/)
+- [Tailwind CSS 4](https://tailwindcss.com/)
+- [React Router 7](https://reactrouter.com/)
+- [Supabase](https://supabase.com/) (Auth, Database, Storage, Realtime)
+- [Kitsu API](https://kitsu.docs.apiary.io/) untuk katalog komik publik
+- [Vercel Analytics](https://vercel.com/docs/analytics)
+- PWA (manifest + service worker)
+- Vitest + Testing Library (unit test)
 
-## React Compiler
+## Struktur Direktori
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```
+src/
+  pages/        # Halaman & rute aplikasi
+  components/   # Komponen UI yang digunakan berulang
+  context/      # React Context (auth, bahasa, tema)
+  services/     # API Kitsu, Supabase, wallet, komentar, komunitas, dll.
+  types/        # Type definitions TypeScript
+  vite-env.d.ts
+supabase/migrations/  # Skema database Supabase (0001–0009)
+public/         # Aset statis, manifest, service worker
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+## Setup dan Instalasi
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+### 1. Clone dan install dependency
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm install
 ```
+
+### 2. Konfigurasi Supabase
+
+Salin `.env.example` menjadi `.env` dan isi dengan kredensial Supabase:
+
+```bash
+cp .env.example .env
+```
+
+Buka `.env`, lalu isi:
+
+```
+VITE_SUPABASE_URL=https://xxxxx.supabase.co
+VITE_SUPABASE_ANON_KEY=public-anon-key-anda
+```
+
+Kredensial diambil dari **Supabase Dashboard → Project Settings → API**.
+
+> ⚠️ Jangan pernah commit file `.env`. File ini sudah diabaikan di `.gitignore`.
+> Aplikasi tetap bisa dijalankan tanpa Supabase (mode demo offline), tetapi fitur akun, wallet, dan studio kreator akan terbatas.
+
+### 3. Jalankan database migration (opsional untuk fitur lengkap)
+
+Jika ingin menggunakan fitur akun, wallet, studio kreator, komentar, dan komunitas, jalankan migration ke project Supabase:
+
+```bash
+# Opsi A: via Supabase CLI
+supabase db push
+
+# Opsi B: jalankan SQL secara manual
+cat supabase/migrations/0001_init.sql | ... # (atau semua file migrasi)
+```
+
+File migrasi tersedia di `supabase/migrations/`.
+
+### 4. Jalankan development server
+
+```bash
+npm run dev
+```
+
+Buka `http://localhost:5173`.
+
+### 5. Scripts yang tersedia
+
+| Perintah | Keterangan |
+|----------|------------|
+| `npm run dev` | Menjalankan dev server dengan HMR |
+| `npm run build` | Type-check + build produksi |
+| `npm run preview` | Preview build produksi secara lokal |
+| `npm run lint` | Menjalankan ESLint |
+| `npm run test` | Menjalankan Vitest (35 test) |
+
+## Fitur Utama
+
+- **Katalog komik** — browse, cari, filter genre/status, urutkan dari Kitsu API
+- **Detail komik** — sinopsis, genre, penulis, favorit, komentar
+- **Mode baca** — reader halaman untuk komik kreator, pengaturan zoom/tema, progres baca
+- **Autentikasi** — login/register (email & Google), peran pembaca/kreator, akun banned
+- **Favorit & Riwayat** — simpan komik favorit dan lanjutkan dari terakhir dibaca
+- **Komunitas** — daftar & detail komunitas, diskusi
+- **Studio Kreator** — unggah komik & chapter (gambar/PDF), atur chapter premium/gratis
+- **Dompet Koin (Demo)** — top-up simulasi, unlock chapter premium, beri tip kepada kreator
+- **Panel Admin** — moderasi pengguna & konten
+- **PWA** — installable, offline-ready untuk navigasi SPA & aset statis
+
+## Batasan Demo
+
+- Katalog komik publik (non-kreator) diambil dari **Kitsu API** yang hanya menyediakan metadata, bukan halaman baca penuh. Mode baca penuh berlaku untuk komik yang diunggah kreator melalui Studio.
+- Dompet koin dan transaksi bersifat **demo** (simulasi). Data disimpan di Supabase bila tersedia, atau `localStorage` sebagai fallback offline.
+- Peran pengguna (`reader` / `author`) ditentukan saat registrasi/pilihan peran.
+
+## Kontribusi
+
+1. Buat branch fitur: `git checkout -b fitur/nama-fitur`
+2. Commit perubahan: `git commit -m "feat: deskripsi singkat"`
+3. Buka Pull Request
+
+## Lisensi
+
+Proyek ini dibuat untuk keperluan Tugas Besar Interaksi Komputer Manusia.

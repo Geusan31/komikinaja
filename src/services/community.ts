@@ -163,7 +163,10 @@ export const toggleJoinCommunity = async (
 };
 
 /** Ambil daftar postingan dalam komunitas */
-export const listCommunityPosts = async (communityId: string): Promise<CommunityPost[]> => {
+export const listCommunityPosts = async (
+  communityId: string,
+  viewerUserId?: string,
+): Promise<CommunityPost[]> => {
   if (!supabase) return [];
   const { data, error } = await supabase
     .from('community_posts')
@@ -172,6 +175,7 @@ export const listCommunityPosts = async (communityId: string): Promise<Community
     .order('created_at', { ascending: false });
   if (error || !data) return [];
 
+  // SAFETY: Supabase join select returns nested `profiles` object; we normalize fields manually below.
   const rows = (data ?? []) as unknown as Array<Record<string, unknown>>;
   const postIds = rows.map((p) => String(p.id));
   // Hitung komentar per post
@@ -181,10 +185,17 @@ export const listCommunityPosts = async (communityId: string): Promise<Community
       .from('community_comments')
       .select('post_id')
       .in('post_id', postIds);
+    // SAFETY: only post_id is selected and normalized to string.
     for (const c of (comments ?? []) as Array<Record<string, unknown>>) {
       const pid = String(c.post_id);
       commentCounts.set(pid, (commentCounts.get(pid) ?? 0) + 1);
     }
+  }
+
+  // SAFETY: hanya cek like per-user saat viewer login, agar tidak query kosong.
+  let likedSet: Set<string> = new Set();
+  if (viewerUserId && postIds.length > 0) {
+    likedSet = await getLikedPostIds(viewerUserId, postIds);
   }
 
   return rows.map((p) => ({
@@ -199,6 +210,7 @@ export const listCommunityPosts = async (communityId: string): Promise<Community
     isSpoiler: Boolean(p.is_spoiler),
     likesCount: Number(p.likes_count ?? 0),
     commentsCount: commentCounts.get(String(p.id)) ?? 0,
+    likedByMe: likedSet.has(String(p.id)),
     createdAt: String(p.created_at),
   }));
 };
@@ -248,6 +260,47 @@ export const createCommunityPost = async (input: {
 };
 
 /** Suka postingan (Like) */
+/** Toggle like per-user (idempotent). Mengembalikan likesCount terbaru & status liked. */
+export const toggleLikePost = async (
+  postId: string,
+  userId: string,
+): Promise<{ liked: boolean; likesCount: number; error: string | null }> => {
+  if (!supabase) return { liked: false, likesCount: 0, error: 'Supabase belum dikonfigurasi.' };
+  if (!isUuid(userId)) return { liked: false, likesCount: 0, error: 'Harus login untuk menyukai postingan.' };
+
+  const { data: existing } = await supabase
+    .from('community_post_likes')
+    .select('id')
+    .eq('post_id', postId)
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (existing) {
+    const { error } = await supabase
+      .from('community_post_likes')
+      .delete()
+      .eq('post_id', postId)
+      .eq('user_id', userId);
+    if (error) return { liked: true, likesCount: 0, error: error.message };
+  } else {
+    const { error } = await supabase
+      .from('community_post_likes')
+      .insert({ post_id: postId, user_id: userId });
+    if (error && !String(error.code).includes('23505')) {
+      return { liked: false, likesCount: 0, error: error.message };
+    }
+  }
+
+  const { count } = await supabase
+    .from('community_post_likes')
+    .select('id', { count: 'exact', head: true })
+    .eq('post_id', postId);
+  const likesCount = count ?? 0;
+  await supabase.from('community_posts').update({ likes_count: likesCount }).eq('id', postId);
+  return { liked: !existing, likesCount, error: null };
+};
+
+/** Backward-compatible wrapper (tanpa userId tidak bisa toggle aman). */
 export const likePost = async (postId: string): Promise<number> => {
   if (!supabase) return 0;
   const { data: row } = await supabase
@@ -255,13 +308,7 @@ export const likePost = async (postId: string): Promise<number> => {
     .select('likes_count')
     .eq('id', postId)
     .maybeSingle();
-  const next = Number(row?.likes_count ?? 0) + 1;
-  const { error } = await supabase
-    .from('community_posts')
-    .update({ likes_count: next })
-    .eq('id', postId);
-  if (error) return Number(row?.likes_count ?? 0);
-  return next;
+  return Number(row?.likes_count ?? 0);
 };
 
 /** Ambil komentar untuk postingan */
@@ -273,6 +320,7 @@ export const listPostComments = async (postId: string): Promise<CommunityComment
     .eq('post_id', postId)
     .order('created_at', { ascending: true });
   if (error || !data) return [];
+  // SAFETY: Supabase join select returns nested `profiles` object; we normalize fields manually below.
   return ((data ?? []) as unknown as Array<Record<string, unknown>>).map((c) => ({
     id: String(c.id),
     postId: String(c.post_id),
@@ -395,6 +443,94 @@ export const getOrCreateCommunity = async (
     countPosts(created.id as string),
   ]);
   return mapCommunity(created as CommunityRow, mc, pc, true);
+};
+
+/** Cari komunitas berdasarkan tipe + target (tanpa membuat apa pun). */
+export const findCommunity = async (
+  type: CommunityType,
+  targetId: string,
+): Promise<Community | null> => {
+  if (!supabase || !targetId) return null;
+  const { data, error } = await supabase
+    .from('communities')
+    .select('*')
+    .eq('type', type)
+    .eq('target_id', targetId)
+    .maybeSingle();
+  if (error || !data) return null;
+  const row = data as CommunityRow;
+  const [mc, pc] = await Promise.all([countMembers(row.id), countPosts(row.id)]);
+  return mapCommunity(row, mc, pc, false);
+};
+
+/** Buat komunitas baru secara eksplisit (bukan auto-create saat load halaman). */
+export const createCommunity = async (input: {
+  type: CommunityType;
+  targetId: string;
+  name: string;
+  description?: string;
+  rules?: string;
+  avatarUrl?: string;
+  coverUrl?: string;
+  creatorId: string;
+}): Promise<{ data: Community | null; error: string | null }> => {
+  if (!supabase) return { data: null, error: 'Supabase belum dikonfigurasi.' };
+  if (!isUuid(input.creatorId)) return { data: null, error: 'Harus login untuk membuat komunitas.' };
+  const name = input.name.trim();
+  const targetId = input.targetId.trim();
+  if (!targetId) return { data: null, error: 'Target komunitas wajib diisi (ID kreator atau ID komik).' };
+  if (name.length < 3) return { data: null, error: 'Nama komunitas minimal 3 karakter.' };
+
+  const { data: existing } = await supabase
+    .from('communities')
+    .select('id')
+    .eq('type', input.type)
+    .eq('target_id', targetId)
+    .maybeSingle();
+  if (existing) return { data: null, error: 'Komunitas untuk target ini sudah ada.' };
+
+  const payload = {
+    type: input.type,
+    target_id: targetId,
+    name,
+    description: input.description?.trim() || `Selamat datang di komunitas ${name}!`,
+    rules: input.rules?.trim() || '1. Saling menghormati. 2. Gunakan tag spoiler. 3. Konten tetap SFW.',
+    avatar_url: input.avatarUrl?.trim() || null,
+    cover_url: input.coverUrl?.trim() || null,
+    creator_id: input.creatorId,
+  };
+
+  const { data, error } = await supabase.from('communities').insert(payload).select('*').single();
+  if (error || !data) return { data: null, error: error?.message ?? 'Gagal membuat komunitas. Pastikan migrasi/policy Supabase sudah diterapkan.' };
+
+  // Pembuat otomatis join.
+  await supabase.from('community_members').insert({ community_id: data.id as string, user_id: input.creatorId });
+  return { data: mapCommunity(data as CommunityRow, 1, 0, true), error: null };
+};
+
+/** Hapus post komunitas (owner post / owner komunitas / admin, dikunci RLS). */
+export const deleteCommunityPost = async (postId: string): Promise<{ error: string | null }> => {
+  if (!supabase) return { error: 'Supabase belum dikonfigurasi.' };
+  const { error } = await supabase.from('community_posts').delete().eq('id', postId);
+  return { error: error?.message ?? null };
+};
+
+/** Hapus komentar komunitas (owner comment / owner komunitas / admin, dikunci RLS). */
+export const deleteCommunityComment = async (commentId: string): Promise<{ error: string | null }> => {
+  if (!supabase) return { error: 'Supabase belum dikonfigurasi.' };
+  const { error } = await supabase.from('community_comments').delete().eq('id', commentId);
+  return { error: error?.message ?? null };
+};
+
+/** Ambil status like user untuk sekumpulan post. */
+export const getLikedPostIds = async (userId: string, postIds: string[]): Promise<Set<string>> => {
+  if (!supabase || !userId || postIds.length === 0) return new Set();
+  const { data } = await supabase
+    .from('community_post_likes')
+    .select('post_id')
+    .eq('user_id', userId)
+    .in('post_id', postIds);
+  return new Set(((data ?? []) as Array<{ post_id: string }>).map((r) => r.post_id));
 };
 
 /** Kirim laporan konten (post/komentar) ke antrean moderasi. */

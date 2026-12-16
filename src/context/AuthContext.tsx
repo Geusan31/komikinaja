@@ -32,11 +32,13 @@ interface AuthContextType {
   user: User | null;
   /** Selagi sesi Supabase belum siap, jangan render halaman terproteksi. */
   loading: boolean;
+  /** true setelah inisialisasi auth selesai (bukannya hanya timeout aman). */
+  ready: boolean;
   isSupabaseConfigured: boolean;
   login: (email: string, password: string) => Promise<AuthResult>;
   register: (name: string, email: string, password: string) => Promise<AuthResult>;
   loginWithGoogle: () => Promise<AuthResult>;
-  setRole: (role: Role) => Promise<void>;
+  setRole: (role: Role) => Promise<AuthResult>;
   updateProfile: (data: { username?: string }) => Promise<AuthResult>;
   logout: () => Promise<void>;
 }
@@ -71,11 +73,12 @@ const buildUser = (authUser: SupabaseAuthUser, profile?: { username?: string | n
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(isSupabaseConfigured);
+  // Saat Supabase tidak dikonfigurasi, tidak ada sesi yang harus diinisialisasi,
+  // sehingga auth siap segera. Jika dikonfigurasi, tunggu sampai getSession selesai.
+  const [ready, setReady] = useState(!isSupabaseConfigured);
 
   useEffect(() => {
     const client = supabase;
-    // Saat Supabase belum dikonfigurasi, `loading` sudah false dari nilai awal,
-    // jadi tidak perlu memanggil setState di sini.
     if (!client) return;
 
     // Muat profil (role, username) dari tabel profiles untuk satu pengguna.
@@ -89,10 +92,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
 
     let settled = false;
+    let cancelled = false;
+
     const finishLoading = () => {
-      if (!settled) {
+      if (!settled && !cancelled) {
         settled = true;
         setLoading(false);
+        setReady(true);
       }
     };
 
@@ -103,6 +109,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     client.auth
       .getSession()
       .then(async ({ data: { session } }) => {
+        if (cancelled) return;
         if (session?.user) {
           try {
             setUser(await loadProfile(session.user));
@@ -116,6 +123,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // Sinkronkan setiap kali status auth berubah (login/logout/token refresh).
     const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
+      if (cancelled) return;
       if (session?.user) {
         loadProfile(session.user).then(setUser).catch(() => setUser(buildUser(session.user)));
       } else {
@@ -125,6 +133,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     return () => {
+      cancelled = true;
       window.clearTimeout(safetyTimer);
       subscription.unsubscribe();
     };
@@ -159,10 +168,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { error: null };
   };
 
-  const setRole = async (role: Role): Promise<void> => {
-    if (!supabase || !user) return;
+  const setRole = async (role: Role): Promise<AuthResult> => {
+    if (!supabase || !user) return { error: 'Gagal menyimpan peran: sesi tidak tersedia.' };
     const { error } = await supabase.from('profiles').update({ role }).eq('id', user.id);
-    if (!error) setUser((prev) => (prev ? { ...prev, role } : prev));
+    if (error) return { error: error.message };
+    setUser((prev) => (prev ? { ...prev, role } : prev));
+    return { error: null };
   };
 
   const updateProfile = async ({ username }: { username?: string }): Promise<AuthResult> => {
@@ -182,7 +193,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, isSupabaseConfigured, login, register, loginWithGoogle, setRole, updateProfile, logout }}
+      value={{ user, loading, ready, isSupabaseConfigured, login, register, loginWithGoogle, setRole, updateProfile, logout }}
     >
       {children}
     </AuthContext.Provider>

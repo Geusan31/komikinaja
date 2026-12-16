@@ -32,7 +32,7 @@ import {
   type ComicReadingProgress,
 } from '../services/history';
 import { isKitsuId, getCreatorComic, type CreatorComic, type CreatorChapter } from '../services/creatorComics';
-import { getOrCreateCommunity } from '../services/community';
+import { findCommunity, createCommunity } from '../services/community';
 import {
   isChapterUnlocked,
   getCoinBalance,
@@ -476,8 +476,10 @@ export const ComicDetail: React.FC = () => {
   const [followError, setFollowError] = useState('');
   const [followerTotal, setFollowerTotal] = useState<number | null>(null);
 
-  // Community link
+  // Community link (dibuat eksplisit oleh pemilik, bukan auto-create saat load)
   const [communityId, setCommunityId] = useState<string | null>(null);
+  const [communityBusy, setCommunityBusy] = useState(false);
+  const [communityError, setCommunityError] = useState('');
 
   // Tip modal
   const [showTip, setShowTip] = useState(false);
@@ -561,19 +563,39 @@ export const ComicDetail: React.FC = () => {
     return () => { cancelled = true; };
   }, [comicId, isCreator, user]);
 
-  // Community link
+  // Cari komunitas yang sudah ada (read-only). Tidak membuat data baru.
   useEffect(() => {
     if (!hasData || !comicId || !title) return;
     let cancelled = false;
     const type = isCreator ? 'creator' : 'comic';
     const targetId = isCreator ? (creator?.authorId || comicId) : comicId;
-    const name = isCreator ? `Official ${authorLabel || title}` : `${title} Community`;
-    getOrCreateCommunity(type, targetId, name, undefined, undefined, isCreator ? creator?.authorId : undefined)
-      .then(comm => { if (!cancelled) setCommunityId(comm.id); })
-      .catch(() => {});
+    findCommunity(type, targetId)
+      .then((c) => { if (!cancelled) setCommunityId(c?.id ?? null); })
+      .catch(() => { if (!cancelled) setCommunityId(null); });
     return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasData, comicId, isCreator]);
+  }, [hasData, comicId, isCreator, creator?.authorId, title]);
+
+  /** Buat komunitas — hanya untuk pemilik karya/kreator terkait. */
+  const handleCreateCommunity = async () => {
+    if (!user || !comicId || !title) return;
+    setCommunityBusy(true);
+    setCommunityError('');
+    const type = isCreator ? 'creator' : 'comic';
+    const targetId = isCreator ? (creator?.authorId || comicId) : comicId;
+    const name = isCreator
+      ? `Komunitas ${creator?.authorName || authorLabel || title}`
+      : `Komunitas ${title}`;
+    const { data, error: err } = await createCommunity({ type, targetId, name, creatorId: user.id });
+    setCommunityBusy(false);
+    if (err || !data) {
+      setCommunityError(err ?? 'Gagal membuat komunitas.');
+      return;
+    }
+    setCommunityId(data.id);
+  };
+
+  // Pemilik komunitas: kreator karya ini (hanya untuk karya kreator, bukan katalog Kitsu).
+  const canCreateCommunity = Boolean(user && isCreator && creator?.authorId === user.id);
 
   const handleRetry = () => { setLoading(true); setError(false); setReloadKey(k => k + 1); };
 
@@ -789,8 +811,8 @@ export const ComicDetail: React.FC = () => {
               )}
 
 
-              {/* Community link */}
-              {communityId && (
+              {/* Community link / tombol buat komunitas (eksplisit) */}
+              {communityId ? (
                 <Link
                   to={`/community/${communityId}`}
                   className="px-4 py-2.5 min-h-11 rounded-lg font-semibold text-xs border border-[var(--color-line)] text-ink hover:bg-ink/5 transition-colors flex items-center gap-2"
@@ -798,10 +820,21 @@ export const ComicDetail: React.FC = () => {
                   <Users size={15} aria-hidden="true" />
                   {t('nav.community')}
                 </Link>
-              )}
+              ) : canCreateCommunity ? (
+                <button
+                  type="button"
+                  onClick={handleCreateCommunity}
+                  disabled={communityBusy}
+                  className="px-4 py-2.5 min-h-11 rounded-lg font-semibold text-xs border border-[var(--color-line)] text-ink hover:bg-ink/5 transition-colors flex items-center gap-2 disabled:opacity-50 cursor-pointer"
+                >
+                  <Users size={15} aria-hidden="true" />
+                  {communityBusy ? t('common.loading') : 'Buat Komunitas'}
+                </button>
+              ) : null}
             </div>
             {favError && <p role="alert" className="text-red-500 text-xs font-medium">{favError}</p>}
             {followError && <p role="alert" className="text-red-500 text-xs font-medium">{followError}</p>}
+            {communityError && <p role="alert" className="text-red-500 text-xs font-medium">{communityError}</p>}
           </div>
         )}
 

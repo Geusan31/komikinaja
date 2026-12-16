@@ -9,7 +9,9 @@
  *                       (menghindari data basi & kebocoran data pengguna).
  */
 
-const CACHE_VERSION = 'komikinaja-v1';
+// Naikkan suffix versi (v2, v3, ...) setiap kali rilis agar cache lama
+// dihapus otomatis saat service worker baru aktif (lihat handler `activate`).
+const CACHE_VERSION = 'komikinaja-v2';
 const STATIC_CACHE = `komikinaja-static-${CACHE_VERSION}`;
 const INDEX_CACHE_KEY = '/index.html';
 

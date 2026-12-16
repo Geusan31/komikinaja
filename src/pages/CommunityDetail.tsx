@@ -12,6 +12,8 @@ import {
   Plus,
   BookOpen,
   Info,
+  Trash2,
+  AlertCircle,
 } from 'lucide-react';
 import { Navbar } from '../components/Navbar';
 import { Footer } from '../components/Footer';
@@ -22,9 +24,11 @@ import {
   toggleJoinCommunity,
   listCommunityPosts,
   createCommunityPost,
-  likePost,
+  toggleLikePost,
   listPostComments,
   addPostComment,
+  deleteCommunityPost,
+  deleteCommunityComment,
   reportContent,
 } from '../services/community';
 import type { Community, CommunityPost, CommunityComment } from '../types/community';
@@ -190,9 +194,12 @@ const SpoilerWrapper: React.FC<{ isSpoiler: boolean; children: React.ReactNode }
 
 interface CommentThreadProps {
   postId: string;
+  /** Hapus komentar (pemilik komentar / pemilik komunitas / admin, dikunci RLS). */
+  onDeleteComment: (id: string) => Promise<boolean>;
+  canDeleteComment: (comment: CommunityComment) => boolean;
 }
 
-const CommentThread: React.FC<CommentThreadProps> = ({ postId }) => {
+const CommentThread: React.FC<CommentThreadProps> = ({ postId, onDeleteComment, canDeleteComment }) => {
   const { t } = useLanguage();
   const { user } = useAuth();
   const [comments, setComments] = useState<CommunityComment[]>([]);
@@ -245,6 +252,20 @@ const CommentThread: React.FC<CommentThreadProps> = ({ postId }) => {
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-bold text-primary">{c.userName}</span>
                   <span className="text-[11px] text-gray-500">{timeAgo(c.createdAt)}</span>
+                  {canDeleteComment(c) && (
+                    <button
+                      onClick={async () => {
+                        if (!window.confirm(t('community.confirmDeleteComment'))) return;
+                        const ok = await onDeleteComment(c.id);
+                        if (ok) setComments(prev => prev.filter(x => x.id !== c.id));
+                      }}
+                      className="ml-auto p-1 text-red-600 hover:bg-red-500/10 transition-colors rounded-md cursor-pointer"
+                      aria-label={t('community.deleteComment')}
+                      title={t('community.deleteComment')}
+                    >
+                      <Trash2 size={12} aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
                 <p className="text-xs text-gray-700 mt-1 leading-relaxed">{c.content}</p>
               </div>
@@ -296,14 +317,24 @@ const CommentThread: React.FC<CommentThreadProps> = ({ postId }) => {
 
 interface PostCardProps {
   post: CommunityPost;
-  onLike: (id: string) => void;
+  /** Toggle like per-user; returns new likes count. */
+  onToggleLike: (id: string) => Promise<{ liked: boolean; likesCount: number } | null>;
   onReport: (type: 'post', id: string) => void;
+  onDeletePost: (id: string) => Promise<void>;
+  canDeletePost: boolean;
+  onDeleteComment: (postId: string, commentId: string) => Promise<boolean>;
+  canDeleteComment: (comment: CommunityComment) => boolean;
 }
 
-const PostCard: React.FC<PostCardProps> = ({ post, onLike, onReport }) => {
+const PostCard: React.FC<PostCardProps> = ({ post, onToggleLike, onReport, onDeletePost, canDeletePost, onDeleteComment, canDeleteComment }) => {
   const { t } = useLanguage();
   const { user } = useAuth();
   const [showComments, setShowComments] = useState(false);
+  const [localPost, setLocalPost] = useState<CommunityPost>(post);
+
+  const onLikedChanged = (liked: boolean, likesCount: number) => {
+    setLocalPost((prev) => ({ ...prev, likedByMe: liked, likesCount }));
+  };
 
   return (
     <article className="bg-surface rounded-xl border border-primary/15 p-5 flex flex-col gap-3.5 shadow-sm">
@@ -337,14 +368,29 @@ const PostCard: React.FC<PostCardProps> = ({ post, onLike, onReport }) => {
         </div>
 
         {user && (
-          <button
-            onClick={() => onReport('post', post.id)}
-            className="p-1.5 text-ink-muted hover:text-red-500 transition-colors rounded-md hover:bg-red-500/10 cursor-pointer"
-            aria-label={t('community.report')}
-            title={t('community.report')}
-          >
-            <Flag size={14} aria-hidden="true" />
-          </button>
+          <>
+            <button
+              onClick={() => onReport('post', post.id)}
+              className="p-1.5 text-ink-muted hover:text-red-500 transition-colors rounded-md hover:bg-red-500/10 cursor-pointer"
+              aria-label={t('community.report')}
+              title={t('community.report')}
+            >
+              <Flag size={14} aria-hidden="true" />
+            </button>
+            {canDeletePost && (
+              <button
+                onClick={async () => {
+                  if (!window.confirm(t('community.confirmDeletePost'))) return;
+                  await onDeletePost(post.id);
+                }}
+                className="p-1.5 text-red-600 hover:bg-red-500/10 transition-colors rounded-md cursor-pointer"
+                aria-label={t('community.deletePost')}
+                title={t('community.deletePost')}
+              >
+                <Trash2 size={13} aria-hidden="true" />
+              </button>
+            )}
+          </>
         )}
       </div>
 
@@ -363,23 +409,33 @@ const PostCard: React.FC<PostCardProps> = ({ post, onLike, onReport }) => {
       {/* Actions */}
       <div className="flex items-center gap-5 pt-1 border-t border-primary/10 text-xs text-gray-600">
         <button
-          onClick={() => onLike(post.id)}
-          className="flex items-center gap-1.5 hover:text-red-600 transition-colors cursor-pointer font-medium"
-          aria-label={t('community.like')}
+          onClick={async () => {
+            const res = await onToggleLike(post.id);
+            if (!res) return;
+            onLikedChanged(res.liked, res.likesCount);
+          }}
+          className={`flex items-center gap-1.5 ${localPost.likedByMe ? 'text-red-600' : 'hover:text-red-600'} transition-colors cursor-pointer font-medium`}
+          aria-label={localPost.likedByMe ? t('community.unlike') : t('community.like')}
         >
           <Heart size={15} aria-hidden="true" />
-          <span>{post.likesCount}</span>
+          <span>{localPost.likesCount}</span>
         </button>
         <button
           onClick={() => setShowComments(prev => !prev)}
           className="flex items-center gap-1.5 hover:text-primary transition-colors cursor-pointer font-medium"
         >
           <MessageSquare size={15} aria-hidden="true" />
-          <span>{post.commentsCount} {t('community.posts')}</span>
+          <span>{localPost.commentsCount} {t('community.posts')}</span>
         </button>
       </div>
 
-      {showComments && <CommentThread postId={post.id} />}
+      {showComments && (
+        <CommentThread
+          postId={post.id}
+          onDeleteComment={(commentId) => onDeleteComment(post.id, commentId)}
+          canDeleteComment={canDeleteComment}
+        />
+      )}
     </article>
   );
 };
@@ -511,6 +567,7 @@ export const CommunityDetail: React.FC = () => {
   const [posts, setPosts] = useState<CommunityPost[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [actionError, setActionError] = useState('');
   const [joinBusy, setJoinBusy] = useState(false);
 
   // Report modal state
@@ -521,7 +578,7 @@ export const CommunityDetail: React.FC = () => {
     let cancelled = false;
     Promise.all([
       getCommunityDetail(id, user?.id),
-      listCommunityPosts(id),
+      listCommunityPosts(id, user?.id),
     ]).then(([comm, postList]) => {
       if (!cancelled) {
         setCommunity(comm);
@@ -542,13 +599,30 @@ export const CommunityDetail: React.FC = () => {
     setJoinBusy(false);
   };
 
-  const handleLike = async (postId: string) => {
-    const newCount = await likePost(postId);
-    setPosts(prev => prev.map(p => p.id === postId ? { ...p, likesCount: newCount } : p));
+  const handleToggleLike = async (postId: string) => {
+    if (!user) return null;
+    const { liked, likesCount, error: err } = await toggleLikePost(postId, user.id);
+    if (err) { setActionError(err); return null; }
+    setPosts(prev => prev.map(p => p.id === postId ? { ...p, likedByMe: liked, likesCount } : p));
+    return { liked, likesCount };
+  };
+
+  const handleDeletePost = async (postId: string) => {
+    const { error: err } = await deleteCommunityPost(postId);
+    if (err) { setActionError(err); return; }
+    setPosts(prev => prev.filter(p => p.id !== postId));
+    setCommunity(prev => prev ? { ...prev, postCount: Math.max(0, prev.postCount - 1) } : prev);
   };
 
   const handleReport = (type: 'post' | 'comment', targetId: string) => {
     setReportTarget({ type, id: targetId });
+  };
+
+  const handleDeleteComment = async (postId: string, commentId: string): Promise<boolean> => {
+    const { error: err } = await deleteCommunityComment(commentId);
+    if (err) { setActionError(err); return false; }
+    setPosts(prev => prev.map(p => p.id === postId ? { ...p, commentsCount: Math.max(0, p.commentsCount - 1) } : p));
+    return true;
   };
 
   const handlePostCreated = (post: CommunityPost) => {
@@ -558,6 +632,10 @@ export const CommunityDetail: React.FC = () => {
 
   const isAuthorOfCommunity = Boolean(
     user && community?.creatorId && community.creatorId === user.id,
+  );
+
+  const canDeleteComment = (c: CommunityComment) => Boolean(
+    user && (c.userId === user.id || isAuthorOfCommunity || user.isAdmin),
   );
 
   if (loading) {
@@ -710,6 +788,14 @@ export const CommunityDetail: React.FC = () => {
         )}
 
         {/* Feed */}
+        {actionError && (
+          <div role="alert" className="flex items-center gap-2 text-red-600 text-xs font-semibold bg-red-500/10 border border-red-500/30 rounded-lg px-4 py-3">
+            <AlertCircle size={14} aria-hidden="true" />
+            <span className="flex-1">{actionError}</span>
+            <button type="button" onClick={() => setActionError('')} className="underline cursor-pointer">Tutup</button>
+          </div>
+        )}
+
         <section aria-label="Feed komunitas" className="flex flex-col gap-4">
           {posts.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 gap-3 text-center bg-surface/40 rounded-xl border border-primary/10 p-8">
@@ -730,8 +816,12 @@ export const CommunityDetail: React.FC = () => {
               <PostCard
                 key={post.id}
                 post={post}
-                onLike={handleLike}
+                onToggleLike={handleToggleLike}
                 onReport={handleReport}
+                onDeletePost={handleDeletePost}
+                canDeletePost={Boolean(user && (post.authorId === user.id || isAuthorOfCommunity))}
+                onDeleteComment={handleDeleteComment}
+                canDeleteComment={canDeleteComment}
               />
             ))
           )}

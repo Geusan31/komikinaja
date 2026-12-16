@@ -28,6 +28,8 @@ export interface CommunityPost {
   isSpoiler: boolean;
   likesCount: number;
   commentsCount: number;
+  /** true jika user login sudah like post ini (diisi oleh listCommunityPosts). */
+  likedByMe?: boolean;
   createdAt: string;
 }
 

@@ -5,7 +5,7 @@ import { Navbar } from '../components/Navbar';
 import { Footer } from '../components/Footer';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
-import { listCommunities, getMyCommunities, toggleJoinCommunity } from '../services/community';
+import { listCommunities, getMyCommunities, toggleJoinCommunity, createCommunity } from '../services/community';
 import type { Community } from '../types/community';
 
 type TabKey = 'all' | 'creator' | 'comic' | 'my';
@@ -131,6 +131,14 @@ export const CommunityList: React.FC = () => {
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  // Form buat komunitas (eksplisit, tidak auto-create)
+  const [showCreate, setShowCreate] = useState(false);
+  const [newType, setNewType] = useState<'creator' | 'comic'>('creator');
+  const [newTargetId, setNewTargetId] = useState('');
+  const [newName, setNewName] = useState('');
+  const [newDesc, setNewDesc] = useState('');
+  const [createBusy, setCreateBusy] = useState(false);
+  const [createError, setCreateError] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -159,6 +167,26 @@ export const CommunityList: React.FC = () => {
       cancelled = true;
     };
   }, [activeTab, user, reloadKey]);
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) { setCreateError('Silakan login terlebih dahulu.'); return; }
+    setCreateBusy(true);
+    setCreateError('');
+    const targetId = newTargetId.trim() || (newType === 'creator' ? user.id : '');
+    const { data, error: err } = await createCommunity({
+      type: newType,
+      targetId,
+      name: newName,
+      description: newDesc,
+      creatorId: user.id,
+    });
+    setCreateBusy(false);
+    if (err || !data) { setCreateError(err ?? 'Gagal membuat komunitas.'); return; }
+    setShowCreate(false);
+    setNewName(''); setNewDesc(''); setNewTargetId('');
+    setCommunities((prev) => [data, ...prev]);
+  };
 
   const handleToggle = async (communityId: string) => {
     if (!user) return;
@@ -197,10 +225,54 @@ export const CommunityList: React.FC = () => {
 
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col gap-6">
         {/* Header */}
-        <div className="flex flex-col gap-1 text-left">
-          <h1 className="text-3xl font-bold font-heading text-primary">{t('community.title')}</h1>
-          <p className="text-gray-600 text-sm">{t('community.subtitle')}</p>
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 text-left">
+          <div className="flex flex-col gap-1">
+            <h1 className="text-3xl font-bold font-heading text-primary">{t('community.title')}</h1>
+            <p className="text-gray-600 text-sm">{t('community.subtitle')}</p>
+          </div>
+          {user && (
+            <button
+              type="button"
+              onClick={() => setShowCreate((v) => !v)}
+              className="self-start px-4 py-2.5 bg-primary text-white font-semibold text-sm rounded-md hover:bg-primary-hover transition-colors cursor-pointer"
+            >
+              {showCreate ? 'Tutup' : '+ Buat Komunitas'}
+            </button>
+          )}
         </div>
+
+        {showCreate && user && (
+          <form onSubmit={handleCreate} className="bg-surface rounded-xl border border-primary/15 p-5 flex flex-col gap-3">
+            <h2 className="font-heading font-bold text-primary">Buat Komunitas Baru</h2>
+            <p className="text-xs text-gray-600">Komunitas dibuat secara eksplisit oleh pengguna (bukan otomatis saat buka halaman).</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="flex flex-col gap-1 text-xs font-semibold text-primary">
+                Tipe
+                <select value={newType} onChange={(e) => setNewType(e.target.value as 'creator' | 'comic')} className="px-3 py-2 border border-primary/20 rounded-md bg-background text-sm">
+                  <option value="creator">Komunitas Kreator</option>
+                  <option value="comic">Komunitas Komik</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-semibold text-primary">
+                Target ID {newType === 'creator' ? '(kosongkan = ID kamu)' : '(ID komik)'}
+                <input value={newTargetId} onChange={(e) => setNewTargetId(e.target.value)} placeholder={newType === 'creator' ? user.id : 'contoh: uuid-komik / id-kitsu'} className="px-3 py-2 border border-primary/20 rounded-md bg-background text-sm" />
+              </label>
+            </div>
+            <label className="flex flex-col gap-1 text-xs font-semibold text-primary">
+              Nama Komunitas
+              <input value={newName} onChange={(e) => setNewName(e.target.value)} required minLength={3} maxLength={80} className="px-3 py-2 border border-primary/20 rounded-md bg-background text-sm" placeholder="Contoh: Komunitas Pembaca Fantasi" />
+            </label>
+            <label className="flex flex-col gap-1 text-xs font-semibold text-primary">
+              Deskripsi (opsional)
+              <textarea value={newDesc} onChange={(e) => setNewDesc(e.target.value)} maxLength={500} rows={3} className="px-3 py-2 border border-primary/20 rounded-md bg-background text-sm resize-none" placeholder="Aturan singkat / tujuan komunitas..." />
+            </label>
+            {createError && <p role="alert" className="text-red-500 text-xs font-medium">{createError}</p>}
+            <div className="flex gap-3">
+              <button type="button" onClick={() => setShowCreate(false)} className="px-4 py-2 border border-primary/30 text-primary rounded-md text-sm font-semibold cursor-pointer">Batal</button>
+              <button type="submit" disabled={createBusy} className="px-4 py-2 bg-primary text-white rounded-md text-sm font-semibold disabled:opacity-50 cursor-pointer">{createBusy ? 'Membuat...' : 'Buat Komunitas'}</button>
+            </div>
+          </form>
+        )}
 
         {/* Search */}
         <div className="relative">

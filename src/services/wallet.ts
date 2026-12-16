@@ -2,6 +2,8 @@ import { supabase } from './supabase';
 import type {
   CoinPackage,
   Transaction,
+  TransactionType,
+  TransactionStatus,
   SupportMessage,
   SupporterLeaderboardItem,
   CreatorEarningsSummary,
@@ -41,6 +43,41 @@ export const COIN_PACKAGES: CoinPackage[] = [
     popular: false,
   },
 ];
+
+/** Baris mentah dari tabel support_messages di Supabase. */
+interface SupportMessageRow {
+  id: string;
+  donor_user_id: string;
+  creator_id: string;
+  comic_id: string | null;
+  coin_amount: number;
+  message: string | null;
+  is_anonymous: boolean;
+  created_at: string;
+}
+
+/** Baris profil donor (nama & avatar), diambil terpisah dari tabel profiles. */
+interface ProfileRow {
+  id: string;
+  username: string | null;
+  avatar_url: string | null;
+}
+
+/** Baris mentah dari tabel transactions di Supabase. */
+interface TransactionRow {
+  id: string;
+  transaction_type: TransactionType;
+  status: TransactionStatus;
+  actor_user_id: string;
+  recipient_user_id: string | null;
+  comic_id: string | null;
+  chapter_id: string | null;
+  coin_amount: number;
+  gross_amount_idr: number | null;
+  is_demo: boolean;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+}
 
 const LOCAL_WALLET_PREFIX = 'komikinaja_demo_wallet_';
 const LOCAL_TX_KEY = 'komikinaja_demo_tx_';
@@ -394,36 +431,24 @@ export const sendAuthorTip = async (input: {
   return { success: true, newBalance: newBal, error: null };
 };
 
-/** Ambil Support Wall & Leaderboard Supporter */
-export const getSupportWall = async (
-  target: { creatorId?: string; comicId?: string },
-): Promise<{ leaderboard: SupporterLeaderboardItem[]; recentMessages: SupportMessage[] }> => {
-  let messages = getAllLocalSupportMessages();
-
-  if (target.comicId) {
-    messages = messages.filter((m) => m.comicId === target.comicId);
-  } else if (target.creatorId) {
-    messages = messages.filter((m) => m.creatorId === target.creatorId);
-  }
-
-  // Hitung leaderboard total koin per donor
+/** Hitung leaderboard 5 supporter teratas dari daftar pesan dukungan. */
+const buildLeaderboard = (messages: SupportMessage[]): SupporterLeaderboardItem[] => {
   const totals: Record<string, { name: string; avatar: string | null; coins: number; lastMsg?: string | null }> = {};
   messages.forEach((m) => {
     const key = m.isAnonymous ? 'anon' : m.donorUserId;
-    if (!totals[key]) {
-      totals[key] = {
-        name: m.isAnonymous ? 'Supporter Baik Hati' : m.donorName,
-        avatar: m.isAnonymous ? null : m.donorAvatar,
-        coins: 0,
-        lastMsg: m.message,
-      };
-    }
-    totals[key].coins += m.coinAmount;
-    if (m.message) totals[key].lastMsg = m.message;
+    const entry = totals[key] ?? {
+      name: m.isAnonymous ? 'Supporter Baik Hati' : m.donorName,
+      avatar: m.isAnonymous ? null : m.donorAvatar,
+      coins: 0,
+      lastMsg: m.message,
+    };
+    entry.coins += m.coinAmount;
+    if (m.message) entry.lastMsg = m.message;
+    totals[key] = entry;
   });
 
-  const leaderboard: SupporterLeaderboardItem[] = Object.entries(totals)
-    .map(([userId, data]) => ({
+  return Object.entries(totals)
+    .map(([userId, data]): SupporterLeaderboardItem => ({
       userId,
       userName: data.name,
       userAvatar: data.avatar,
@@ -434,9 +459,81 @@ export const getSupportWall = async (
     .sort((a, b) => b.totalCoins - a.totalCoins)
     .slice(0, 5)
     .map((item, idx) => ({ ...item, rank: idx + 1 }));
+};
 
+/** Filter pesan dukungan berdasarkan target komik/kreator. */
+const filterSupportMessages = (
+  messages: SupportMessage[],
+  target: { creatorId?: string; comicId?: string },
+): SupportMessage[] => {
+  if (target.comicId) return messages.filter((m) => m.comicId === target.comicId);
+  if (target.creatorId) return messages.filter((m) => m.creatorId === target.creatorId);
+  return messages;
+};
+
+/** Ambil Support Wall & Leaderboard Supporter */
+export const getSupportWall = async (
+  target: { creatorId?: string; comicId?: string },
+): Promise<{ leaderboard: SupporterLeaderboardItem[]; recentMessages: SupportMessage[] }> => {
+  // Sumber utama: tabel support_messages (shared antar semua pengguna/perangkat).
+  if (supabase) {
+    try {
+      let query = supabase
+        .from('support_messages')
+        .select('id, donor_user_id, creator_id, comic_id, coin_amount, message, is_anonymous, created_at')
+        .order('created_at', { ascending: false });
+
+      if (target.comicId) {
+        query = query.eq('comic_id', target.comicId);
+      } else if (target.creatorId) {
+        query = query.eq('creator_id', target.creatorId);
+      }
+
+      const { data, error } = await query;
+      if (!error && data) {
+        const rows = data as SupportMessageRow[];
+        // Nama & avatar donor tidak disimpan di support_messages; ambil dari profiles.
+        const donorIds = Array.from(new Set(rows.filter((r) => !r.is_anonymous).map((r) => r.donor_user_id)));
+        const donors = new Map<string, ProfileRow>();
+        if (donorIds.length > 0) {
+          const { data: profiles } = await supabase
+            .from('profiles')
+            .select('id, username, avatar_url')
+            .in('id', donorIds);
+          (profiles as ProfileRow[] | null)?.forEach((p) => donors.set(p.id, p));
+        }
+
+        const messages: SupportMessage[] = rows.map((row) => {
+          const profile = donors.get(row.donor_user_id);
+          return {
+            id: row.id,
+            donorUserId: row.donor_user_id,
+            donorName: row.is_anonymous ? 'Supporter Baik Hati' : (profile?.username ?? 'Supporter'),
+            donorAvatar: row.is_anonymous ? null : (profile?.avatar_url ?? null),
+            creatorId: row.creator_id,
+            comicId: row.comic_id ?? null,
+            comicTitle: null,
+            coinAmount: row.coin_amount,
+            message: row.message ?? null,
+            isAnonymous: Boolean(row.is_anonymous),
+            createdAt: row.created_at,
+          };
+        });
+        const filtered = filterSupportMessages(messages, target);
+        return {
+          leaderboard: buildLeaderboard(filtered),
+          recentMessages: filtered.slice(0, 10),
+        };
+      }
+    } catch {
+      // Jatuh ke perhitungan lokal di bawah.
+    }
+  }
+
+  // Fallback lokal: hanya pesan dukungan yang tercatat di browser ini.
+  const messages = filterSupportMessages(getAllLocalSupportMessages(), target);
   return {
-    leaderboard,
+    leaderboard: buildLeaderboard(messages),
     recentMessages: messages.slice(0, 10),
   };
 };
@@ -503,5 +600,39 @@ export const getCreatorEarningsSummary = async (creatorId: string): Promise<Crea
 
 /** Ambil Riwayat Transaksi Pengguna */
 export const getUserTransactions = async (userId: string): Promise<Transaction[]> => {
+  if (!userId) return [];
+
+  // Sumber utama: tabel transactions di Supabase (shared antar semua perangkat).
+  if (supabase) {
+    try {
+      const { data, error } = await supabase
+        .from('transactions')
+        .select('id, transaction_type, status, actor_user_id, recipient_user_id, comic_id, chapter_id, coin_amount, gross_amount_idr, is_demo, metadata, created_at')
+        .or(`actor_user_id.eq.${userId},recipient_user_id.eq.${userId}`)
+        .order('created_at', { ascending: false });
+
+      if (!error && data) {
+        return (data as TransactionRow[]).map((row): Transaction => ({
+          id: row.id,
+          type: row.transaction_type,
+          status: row.status,
+          actorUserId: row.actor_user_id,
+          recipientUserId: row.recipient_user_id ?? null,
+          comicId: row.comic_id ?? null,
+          comicTitle: typeof row.metadata?.comicTitle === 'string' ? row.metadata.comicTitle : null,
+          chapterId: row.chapter_id ?? null,
+          chapterNumber: typeof row.metadata?.chapterNumber === 'number' ? row.metadata.chapterNumber : null,
+          coinAmount: row.coin_amount,
+          grossAmountIdr: row.gross_amount_idr ?? undefined,
+          isDemo: row.is_demo ?? true,
+          metadata: row.metadata ?? {},
+          createdAt: row.created_at,
+        }));
+      }
+    } catch {
+      // Jatuh ke perhitungan lokal di bawah.
+    }
+  }
+
   return getLocalTransactions(userId);
 };

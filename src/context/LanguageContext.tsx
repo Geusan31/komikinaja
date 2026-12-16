@@ -279,6 +279,11 @@ export const translations: Translations = {
     'community.reportSuccess': 'Laporan berhasil dikirim ke moderator.',
     'community.commentPlaceholder': 'Tulis komentar...',
     'community.like': 'Suka',
+    'community.unlike': 'Batal Suka',
+    'community.confirmDeletePost': 'Hapus postingan ini? Tindakan tidak dapat dibatalkan.',
+    'community.deletePost': 'Hapus Postingan',
+    'community.confirmDeleteComment': 'Hapus komentar ini?',
+    'community.deleteComment': 'Hapus Komentar',
 
     // Wallet & Koin (Support)
     'wallet.title': 'Dompet Koin',
@@ -658,6 +663,11 @@ export const translations: Translations = {
     'community.reportSuccess': 'Your report has been sent to a moderator.',
     'community.commentPlaceholder': 'Write a comment...',
     'community.like': 'Like',
+    'community.unlike': 'Unlike',
+    'community.confirmDeletePost': 'Delete this post? Cannot be undone.',
+    'community.deletePost': 'Delete Post',
+    'community.confirmDeleteComment': 'Delete this comment?',
+    'community.deleteComment': 'Delete Comment',
 
     // Wallet & Coins (Support)
     'wallet.title': 'Coin Wallet',

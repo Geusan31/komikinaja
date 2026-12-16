@@ -53,8 +53,12 @@ export const Category: React.FC = () => {
   const [mangas, setMangas] = useState<Comic[]>([]);
   const [hasNextPage, setHasNextPage] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [pageCount, setPageCount] = useState(0); // halaman terakhir yang dimuat
+
+  const PAGE_SIZE = 20;
 
   const buildFilter = (category: string, sortKey: string, statusKey: string) => {
     const genreId = category === "ALL" ? "" : genreMap[category] || "";
@@ -63,17 +67,17 @@ export const Category: React.FC = () => {
     return { genreId, sortOrder, statusValue };
   };
 
-  // Muat halaman pertama setiap kali filter berubah. setState sinkron dihindari
-  // di sini; semua hasil diterapkan di callback async (.then).
+  // Muat halaman pertama setiap kali filter berubah.
   useEffect(() => {
     let cancelled = false;
     const { genreId, sortOrder, statusValue } = buildFilter(activeCategory, activeSort, activeStatus);
-    fetchManga(1, urlQuery, 20, genreId, sortOrder, statusValue).then((data) => {
+    fetchManga(1, urlQuery, PAGE_SIZE, genreId, sortOrder, statusValue).then((data) => {
       if (cancelled) return;
       setMangas(data.data);
       setHasNextPage(data.pagination.has_next_page);
       setError(data.error);
       setLoading(false);
+      setPageCount(1);
     });
     return () => { cancelled = true; };
   }, [activeCategory, activeSort, activeStatus, urlQuery, reloadKey]);
@@ -109,13 +113,20 @@ export const Category: React.FC = () => {
   };
 
   const handleLoadMore = () => {
-    const nextPage = Math.floor(mangas.length / 20) + 1;
+    if (loadingMore || !hasNextPage || error) return;
+    setLoadingMore(true);
+    setError(false);
+    const nextPage = pageCount + 1;
     const { genreId, sortOrder, statusValue } = buildFilter(activeCategory, activeSort, activeStatus);
-    fetchManga(nextPage, urlQuery, 20, genreId, sortOrder, statusValue).then((data) => {
+    fetchManga(nextPage, urlQuery, PAGE_SIZE, genreId, sortOrder, statusValue).then((data) => {
       setMangas(prev => [...prev, ...data.data]);
       setHasNextPage(data.pagination.has_next_page);
       setError(data.error);
-      setLoading(false);
+      setLoadingMore(false);
+      setPageCount(nextPage);
+    }).catch(() => {
+      setLoadingMore(false);
+      setError(true);
     });
   };
 
@@ -243,10 +254,15 @@ export const Category: React.FC = () => {
           </div>
         )}
 
-        {hasNextPage && !loading && !error && (
+        {hasNextPage && !loading && !error && !loadingMore && (
           <div className="flex justify-center mb-8">
-            <Button type="button" variant="outline" onClick={handleLoadMore}>
-              {t('home.viewMore')}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleLoadMore}
+              disabled={loadingMore}
+            >
+              {loadingMore ? t('common.loading') : t('home.viewMore')}
             </Button>
           </div>
         )}

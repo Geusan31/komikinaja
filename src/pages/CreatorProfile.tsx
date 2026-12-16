@@ -20,7 +20,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { isFollowing, followAuthor, unfollowAuthor, followerCount } from '../services/followers';
 import { listPublishedComics, type CreatorComic } from '../services/creatorComics';
 import { getSupportWall, sendAuthorTip, getCoinBalance } from '../services/wallet';
-import { getOrCreateCommunity } from '../services/community';
+import { findCommunity, createCommunity } from '../services/community';
 import type { SupporterLeaderboardItem, SupportMessage } from '../types/monetization';
 
 // ---------------------------------------------------------------------------
@@ -356,8 +356,10 @@ export const CreatorProfile: React.FC = () => {
   // Tip modal
   const [showTip, setShowTip] = useState(false);
 
-  // Community
+  // Community (dibuat eksplisit oleh kreator, bukan auto-create saat load)
   const [communityId, setCommunityId] = useState<string | null>(null);
+  const [communityBusy, setCommunityBusy] = useState(false);
+  const [communityError, setCommunityError] = useState('');
 
   const creatorName = comics[0]?.authorName || 'Kreator';
 
@@ -378,12 +380,32 @@ export const CreatorProfile: React.FC = () => {
       isFollowing(authorId).then(f => { if (!cancelled) setIsFollow(f); });
     }
 
-    getOrCreateCommunity('creator', authorId, `Official Creator`, undefined, undefined, authorId)
-      .then(comm => { if (!cancelled) setCommunityId(comm.id); })
-      .catch(() => {});
+    // Cari komunitas kreator (read-only). Tidak membuat data baru.
+    findCommunity('creator', authorId)
+      .then(comm => { if (!cancelled) setCommunityId(comm?.id ?? null); })
+      .catch(() => { if (!cancelled) setCommunityId(null); });
 
     return () => { cancelled = true; };
   }, [authorId, user]);
+
+  /** Buat komunitas kreator — hanya pemilik profil ini. */
+  const handleCreateCommunity = async () => {
+    if (!user || !authorId || user.id !== authorId) return;
+    setCommunityBusy(true);
+    setCommunityError('');
+    const { data, error: err } = await createCommunity({
+      type: 'creator',
+      targetId: authorId,
+      name: `Komunitas ${creatorName}`,
+      creatorId: user.id,
+    });
+    setCommunityBusy(false);
+    if (err || !data) {
+      setCommunityError(err ?? 'Gagal membuat komunitas.');
+      return;
+    }
+    setCommunityId(data.id);
+  };
 
   const handleToggleFollow = async () => {
     if (!user || !authorId) return;
@@ -495,7 +517,7 @@ export const CreatorProfile: React.FC = () => {
                 </button>
               )}
 
-              {communityId && (
+              {communityId ? (
                 <Link
                   to={`/community/${communityId}`}
                   className="flex items-center gap-1.5 px-4 py-2.5 rounded-md font-semibold text-xs border border-primary/30 text-primary hover:bg-primary/5 transition-colors"
@@ -503,6 +525,19 @@ export const CreatorProfile: React.FC = () => {
                   <Users size={14} aria-hidden="true" />
                   Komunitas
                 </Link>
+              ) : user.id === authorId ? (
+                <button
+                  type="button"
+                  onClick={handleCreateCommunity}
+                  disabled={communityBusy}
+                  className="flex items-center gap-1.5 px-4 py-2.5 rounded-md font-semibold text-xs border border-primary/30 text-primary hover:bg-primary/5 transition-colors disabled:opacity-50 cursor-pointer"
+                >
+                  <Users size={14} aria-hidden="true" />
+                  {communityBusy ? 'Membuat...' : 'Buat Komunitas'}
+                </button>
+              ) : null}
+              {communityError && (
+                <p role="alert" className="text-red-500 text-xs font-medium">{communityError}</p>
               )}
             </div>
           )}
