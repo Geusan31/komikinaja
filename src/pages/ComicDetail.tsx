@@ -35,12 +35,12 @@ import { isKitsuId, getCreatorComic, type CreatorComic, type CreatorChapter } fr
 import { getOrCreateCommunity } from '../services/community';
 import {
   isChapterUnlocked,
-  unlockChapter,
   getCoinBalance,
   sendAuthorTip,
   getSupportWall,
 } from '../services/wallet';
 import { CommentSection } from '../components/CommentSection';
+import { UnlockModal } from '../components/UnlockModal';
 import type { Comic } from '../types/comic';
 import type { SupporterLeaderboardItem, SupportMessage } from '../types/monetization';
 
@@ -53,126 +53,6 @@ const SimulationBadge: React.FC = () => (
     DEMO • Simulasi
   </span>
 );
-
-// ---------------------------------------------------------------------------
-// Unlock modal for premium chapters
-// ---------------------------------------------------------------------------
-
-interface UnlockModalProps {
-  chapter: CreatorChapter;
-  comicId: string;
-  comicTitle: string;
-  creatorId?: string;
-  onClose: () => void;
-  onUnlocked: () => void;
-}
-
-const UnlockModal: React.FC<UnlockModalProps> = ({
-  chapter, comicId, comicTitle, creatorId, onClose, onUnlocked,
-}) => {
-  const { t } = useLanguage();
-  const { user } = useAuth();
-  const [balance, setBalance] = useState<number | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState(false);
-
-  useEffect(() => {
-    if (!user) return;
-    getCoinBalance(user.id).then(b => setBalance(b));
-  }, [user]);
-
-  const insufficient = balance !== null && balance < chapter.priceCoins;
-
-  const handleUnlock = async () => {
-    if (!user) return;
-    setLoading(true);
-    setError('');
-    const result = await unlockChapter(
-      user.id, comicId, comicTitle, chapter.id, chapter.number, chapter.priceCoins, creatorId,
-    );
-    setLoading(false);
-    if (result.success) {
-      setSuccess(true);
-      setTimeout(() => { onUnlocked(); onClose(); }, 1000);
-    } else {
-      setError(result.error || 'Gagal membuka chapter.');
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-      <div className="bg-background rounded-xl border border-primary/20 p-6 w-full max-w-sm shadow-xl flex flex-col gap-4">
-        <div className="flex items-center justify-between">
-          <h2 className="font-heading font-bold text-primary text-base">{t('detail.unlockConfirmTitle')}</h2>
-          <button onClick={onClose} className="text-ink-muted hover:text-ink cursor-pointer min-w-10 min-h-10 flex items-center justify-center rounded-lg" aria-label="Tutup">
-            <X size={18} aria-hidden="true" />
-          </button>
-        </div>
-
-        {success ? (
-          <div className="flex flex-col items-center gap-3 text-center py-4">
-            <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center">
-              <Unlock size={24} className="text-primary" aria-hidden="true" />
-            </div>
-            <p className="font-heading font-bold text-primary text-base">Chapter berhasil dibuka!</p>
-          </div>
-        ) : (
-          <>
-            <div className="bg-surface border border-primary/15 rounded-lg p-3 flex items-center justify-between gap-2">
-              <p className="text-xs text-gray-700 leading-snug">{t('wallet.demoNotice')}</p>
-              <SimulationBadge />
-            </div>
-
-            <p className="text-xs text-gray-700 leading-relaxed">
-              {t('detail.unlockConfirmDesc', {
-                chapter: chapter.number,
-                coins: chapter.priceCoins,
-              })}
-            </p>
-
-            {balance !== null && (
-              <div className="flex items-center justify-between text-xs text-gray-600">
-                <span>Saldo Anda:</span>
-                <span className="font-semibold text-primary flex items-center gap-1">
-                  <Coins size={13} className="text-primary/70" />
-                  {balance} Koin
-                </span>
-              </div>
-            )}
-
-            {error && (
-              <div className="text-red-500 text-xs bg-red-500/10 rounded-md p-2.5 border border-red-500/30 font-medium">
-                {error}
-                {insufficient && (
-                  <Link to="/wallet" className="block mt-1 font-bold underline text-ink">
-                    {t('detail.goToWallet')}
-                  </Link>
-                )}
-              </div>
-            )}
-
-            <div className="flex gap-3 pt-1">
-              <button
-                onClick={onClose}
-                className="flex-1 py-2.5 border border-primary/30 text-primary font-semibold rounded-md text-xs hover:bg-primary/5 transition-colors cursor-pointer"
-              >
-                {t('detail.cancel')}
-              </button>
-              <button
-                onClick={handleUnlock}
-                disabled={loading || insufficient}
-                className="flex-1 py-2.5 bg-primary text-white font-semibold rounded-md text-xs disabled:opacity-50 hover:bg-primary-hover transition-colors cursor-pointer"
-              >
-                {loading ? '...' : t('detail.confirmUnlock', { coins: chapter.priceCoins })}
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
-  );
-};
 
 // ---------------------------------------------------------------------------
 // Tip / Support Author modal
@@ -547,7 +427,10 @@ const ChapterItem: React.FC<ChapterItemProps> = ({
           comicTitle={comicTitle}
           creatorId={creatorId}
           onClose={() => setShowUnlock(false)}
-          onUnlocked={() => setUnlocked(true)}
+          onUnlocked={() => {
+            setUnlocked(true);
+            setShowUnlock(false);
+          }}
         />
       )}
     </>

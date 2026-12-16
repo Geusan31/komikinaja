@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Input } from '../components/Input';
 import { Button } from '../components/Button';
 import { loginColumn1, loginColumn2, loginColumn3 } from '../data/dummy';
@@ -8,6 +8,9 @@ import { useLanguage } from '../context/LanguageContext';
 
 export const Login: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const next = searchParams.get('next');
+  const redirectTarget = next && next.startsWith('/') && !next.startsWith('//') ? next : '/';
   const { login, loginWithGoogle } = useAuth();
   const { t } = useLanguage();
   const [email, setEmail] = useState('');
@@ -27,7 +30,7 @@ export const Login: React.FC = () => {
       return;
     }
     // setRole di AuthContext; ProtectedRoute akan mengarahkan sesuai ada-tidaknya role.
-    navigate('/', { replace: true });
+    navigate(redirectTarget, { replace: true });
   };
 
   const handleGoogle = async () => {

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
 import {
   ChevronLeft,
   AlertCircle,
@@ -9,7 +9,6 @@ import {
   ZoomIn,
   ZoomOut,
   Lock,
-  Coins,
   SlidersHorizontal,
   X,
   Clock,
@@ -27,8 +26,9 @@ import {
 } from '../services/creatorComics';
 import { recordChapterView } from '../services/analytics';
 import { recordChapterRead, updateChapterScrollProgress } from '../services/history';
-import { isChapterUnlocked, unlockChapter, getCoinBalance } from '../services/wallet';
+import { isChapterUnlocked } from '../services/wallet';
 import { Button } from '../components/Button';
+import { UnlockModal } from '../components/UnlockModal';
 
 const posKey = (comicId: string, ep: string) => `komikinaja_pos_${comicId}_${ep}`;
 
@@ -53,9 +53,8 @@ export const ReadingMode: React.FC = () => {
   // Status chapter premium & lock
   const [isLocked, setIsLocked] = useState(false);
   const [lockedChapter, setLockedChapter] = useState<CreatorChapter | null>(null);
-  const [userCoins, setUserCoins] = useState<number>(0);
-  const [unlocking, setUnlocking] = useState(false);
-  const [unlockError, setUnlockError] = useState('');
+  // Status buka chapter premium untuk chapter prev/next (badge indikator).
+  const [unlockedMap, setUnlockedMap] = useState<Record<string, boolean>>({});
 
   // Pengaturan baca, bottom sheet, & auto-hide saat scroll + tap-to-reveal (F08)
   const [zoom, setZoom] = useState(100);
@@ -95,10 +94,6 @@ export const ReadingMode: React.FC = () => {
         if (!unlocked) {
           setIsLocked(true);
           setLockedChapter(current);
-          if (user?.id) {
-            const bal = await getCoinBalance(user.id);
-            if (!cancelled) setUserCoins(bal);
-          }
           return true;
         }
       }
@@ -229,6 +224,27 @@ export const ReadingMode: React.FC = () => {
   const nextChapter =
     chapterIndex >= 0 && chapterIndex < chapters.length - 1 ? chapters[chapterIndex + 1] : null;
 
+  const isOwner = !!user && !!comic && user.id === comic.authorId;
+  const isLockedTarget = (chapter: CreatorChapter | null) =>
+    !!chapter && chapter.isPremium && !isOwner && !unlockedMap[chapter.id];
+
+  // Cek status buka chapter premium tujuan (prev/next) untuk badge indikator.
+  useEffect(() => {
+    if (!user || !comic) return;
+    let cancelled = false;
+    const targets = [prevChapter, nextChapter].filter(
+      (c): c is CreatorChapter => !!c && c.isPremium,
+    );
+    targets.forEach((c) => {
+      isChapterUnlocked(user.id, c.id).then((ok) => {
+        if (!cancelled) setUnlockedMap((prev) => ({ ...prev, [c.id]: ok }));
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, comic, prevChapter, nextChapter]);
+
   const displayTitle = isCreator ? (comic?.title ?? '') : mangaTitle;
   const chapterLabel = chapterTitle
     ? `${t('read.chapterLabel')} ${episode} — ${chapterTitle}`
@@ -240,45 +256,26 @@ export const ReadingMode: React.FC = () => {
     navigate(`/read/${id}/${chapterNum}`);
   };
 
-  const handleUnlock = async () => {
-    if (!user) {
-      navigate('/login');
-      return;
-    }
-    if (!lockedChapter || !comic) return;
-    setUnlocking(true);
-    setUnlockError('');
-    const price = lockedChapter.priceCoins || 10;
-    const res = await unlockChapter(
-      user.id,
-      comic.id,
-      comic.title,
-      lockedChapter.id,
-      lockedChapter.number,
-      price,
-      comic.authorId,
-    );
-    setUnlocking(false);
-    if (res.success) {
-      setIsLocked(false);
-      setUserCoins(res.newBalance);
-      await recordChapterView(comic.id, lockedChapter.id);
-      await recordChapterRead({
-        comicId: comic.id,
-        title: comic.title,
-        cover: comic.coverUrl,
-        chapterId: lockedChapter.id,
-        chapterNumber: lockedChapter.number,
-        chapterTitle: lockedChapter.title,
-        totalChapters: chapters.length,
-        rating: comic.rating ?? '4.9',
-        views: comic.views ?? '12.4K',
-      });
-      const { data: pageUrls } = await getChapterPages(lockedChapter.id);
-      if (pageUrls) setPages(pageUrls);
-    } else {
-      setUnlockError(res.error || 'Gagal membuka chapter.');
-    }
+  const handleUnlockedChapter = async () => {
+    if (!comic || !lockedChapter) return;
+    const chapter = lockedChapter;
+    setIsLocked(false);
+    setLockedChapter(null);
+    setChapterTitle(chapter.title ?? '');
+    await recordChapterView(comic.id, chapter.id);
+    await recordChapterRead({
+      comicId: comic.id,
+      title: comic.title,
+      cover: comic.coverUrl,
+      chapterId: chapter.id,
+      chapterNumber: chapter.number,
+      chapterTitle: chapter.title,
+      totalChapters: chapters.length,
+      rating: comic.rating ?? '4.9',
+      views: comic.views ?? '12.4K',
+    });
+    const { data: pageUrls } = await getChapterPages(chapter.id);
+    if (pageUrls) setPages(pageUrls);
   };
 
   const zoomOut = () => setZoom((z) => Math.max(50, z - 25));
@@ -369,70 +366,26 @@ export const ReadingMode: React.FC = () => {
           <p className="text-sm text-ink-muted">{t('common.loading')}</p>
         </main>
       ) : isLocked && lockedChapter ? (
-        /* Chapter Premium Terkunci */
-        <main className="flex-1 w-full flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-surface border border-[var(--color-line)] rounded-xl p-8 flex flex-col items-center gap-5 text-center shadow-lg">
+        /* Chapter premium terkunci — info ringkas + modal konfirmasi pembelian */
+        <main className="flex-1 w-full flex flex-col items-center justify-center p-6 gap-4">
+          <div className="max-w-md w-full bg-surface border border-[var(--color-line)] rounded-xl p-8 flex flex-col items-center gap-3 text-center shadow-lg">
             <div className="w-14 h-14 rounded-xl bg-ink/10 flex items-center justify-center text-ink border border-[var(--color-line)]">
               <Lock size={26} aria-hidden="true" />
             </div>
-
-            <div className="flex flex-col gap-1 items-center">
-              <span className="text-[11px] font-bold text-ink-muted bg-ink/10 px-2.5 py-0.5 rounded-md">
-                {t('read.sandboxBadge')}
-              </span>
-              <h1 className="text-2xl font-bold font-heading text-ink mt-1">
-                {t('read.lockedTitle')}
-              </h1>
-              <p className="text-xs text-ink-muted">
-                {comic?.title} — {t('read.chapterLabel')} {lockedChapter.number}
-              </p>
-            </div>
-
-            <div className="w-full bg-background/80 border border-[var(--color-line)] rounded-lg p-3.5 flex justify-between items-center text-xs">
-              <div className="flex items-center gap-2 font-medium text-ink-muted">
-                <Coins size={15} className="text-ink-muted" aria-hidden="true" />
-                <span>{t('read.priceLabel')}:</span>
-              </div>
-              <span className="font-heading font-bold text-base text-ink">
-                {lockedChapter.priceCoins || 10} Koin
-              </span>
-            </div>
-
-            <div className="w-full flex justify-between items-center text-xs text-ink-muted px-1">
-              <span>{t('read.balanceLabel')}:</span>
-              <span className="font-bold text-ink text-sm flex items-center gap-1">
-                <Coins size={13} className="text-ink-muted" />
-                {userCoins} Koin
-              </span>
-            </div>
-
-            {unlockError && (
-              <p role="alert" className="text-red-500 text-xs w-full bg-red-500/10 p-2.5 rounded-md border border-red-500/30 font-medium">
-                {unlockError}
-              </p>
-            )}
-
-            <div className="w-full flex flex-col gap-2.5 mt-2">
-              {userCoins >= (lockedChapter.priceCoins || 10) ? (
-                <Button onClick={handleUnlock} disabled={unlocking} fullWidth>
-                  <Lock size={15} aria-hidden="true" />
-                  {unlocking ? t('common.loading') : t('read.unlockWithPrice', { price: lockedChapter.priceCoins || 10 })}
-                </Button>
-              ) : (
-                <Link
-                  to="/wallet"
-                  className="w-full min-h-11 py-3 bg-primary text-white font-semibold rounded-lg hover:bg-primary-hover transition-colors flex items-center justify-center gap-2 text-sm shadow-sm"
-                >
-                  <Coins size={15} aria-hidden="true" />
-                  {t('read.topUpCoins')}
-                </Link>
-              )}
-
-              <Button variant="outline" size="sm" fullWidth onClick={() => navigate(`/comic/${id}`)}>
-                {t('read.backToDetail')}
-              </Button>
-            </div>
+            <h1 className="text-2xl font-bold font-heading text-ink">{t('read.lockedTitle')}</h1>
+            <p className="text-sm text-ink-muted">
+              {comic?.title} — {t('read.chapterLabel')} {lockedChapter.number}
+            </p>
+            <p className="text-xs text-ink-muted max-w-xs">{t('read.lockedHint')}</p>
           </div>
+          <UnlockModal
+            chapter={lockedChapter}
+            comicId={comic?.id ?? id ?? ''}
+            comicTitle={comic?.title ?? ''}
+            creatorId={comic?.authorId}
+            onClose={() => navigate(`/comic/${id}`)}
+            onUnlocked={handleUnlockedChapter}
+          />
         </main>
       ) : loadError ? (
         <main className="flex-1 w-full flex flex-col items-center justify-center p-6">
@@ -539,6 +492,11 @@ export const ReadingMode: React.FC = () => {
             <span className="text-[10px] opacity-80 leading-tight">
               {prevChapter ? `Ch. ${prevChapter.number}` : t('read.firstChapter')}
             </span>
+            {isLockedTarget(prevChapter) && (
+              <span className="mt-1 text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-400/25 text-amber-100 border border-amber-300/40 flex items-center gap-0.5">
+                <Lock size={8} aria-hidden="true" /> {t('detail.premiumChapter')}
+              </span>
+            )}
           </button>
 
           <button
@@ -567,6 +525,11 @@ export const ReadingMode: React.FC = () => {
             <span className="text-[10px] opacity-80 leading-tight">
               {nextChapter ? `Ch. ${nextChapter.number}` : t('read.lastChapter')}
             </span>
+            {isLockedTarget(nextChapter) && (
+              <span className="mt-1 text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-400/25 text-amber-100 border border-amber-300/40 flex items-center gap-0.5">
+                <Lock size={8} aria-hidden="true" /> {t('detail.premiumChapter')}
+              </span>
+            )}
           </button>
         </main>
       )}
