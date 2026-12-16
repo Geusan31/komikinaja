@@ -120,8 +120,8 @@ export const Navbar: React.FC = () => {
             </span>
           </button>
 
-          {/* Akses cepat Studio Author (F10) untuk user yang sudah masuk */}
-          {user && (
+          {/* Akses cepat Studio Author (F10) hanya untuk author */}
+          {user?.role === 'author' && (
             <Link
               to="/add-comic"
               className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 min-h-10 rounded-lg bg-white/10 hover:bg-white/15 text-[#F4EFE6] border border-white/15 text-xs font-semibold transition-colors"
@@ -197,7 +197,7 @@ export const Navbar: React.FC = () => {
           >
             {t('nav.community')}
           </Link>
-          {user && (
+          {user?.role === 'author' && (
             <Link
               to="/add-comic"
               onClick={() => setIsMobileMenuOpen(false)}
@@ -207,7 +207,7 @@ export const Navbar: React.FC = () => {
               <span>{t('nav.uploadDemo')}</span>
             </Link>
           )}
-          {user && (
+          {user?.role === 'author' && (
             <Link
               to="/wallet"
               onClick={() => setIsMobileMenuOpen(false)}
