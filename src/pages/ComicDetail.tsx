@@ -143,7 +143,7 @@ const TipModal: React.FC<TipModalProps> = ({ creatorName, creatorId, comicId, co
                 <span>Saldo Anda:</span>
                 <span className="font-semibold text-primary flex items-center gap-1">
                   <Coins size={13} className="text-primary/70" />
-                  {balance} Koin
+                  {balance} {t('common.coinUnit')}
                 </span>
               </div>
             )}
@@ -318,6 +318,7 @@ const ChapterItem: React.FC<ChapterItemProps> = ({
   isLastRead = false,
 }) => {
   const { t } = useLanguage();
+  const navigate = useNavigate();
   const [unlocked, setUnlocked] = useState(!chapter.isPremium);
   const [showUnlock, setShowUnlock] = useState(false);
 
@@ -437,6 +438,9 @@ const ChapterItem: React.FC<ChapterItemProps> = ({
           onUnlocked={() => {
             setUnlocked(true);
             setShowUnlock(false);
+            // Setelah berhasil membuka, langsung antar pembaca ke chapter
+            // tersebut — konsisten dengan modal di mode baca.
+            navigate(`/read/${comicId}/${chapter.number}`);
           }}
         />
       )}

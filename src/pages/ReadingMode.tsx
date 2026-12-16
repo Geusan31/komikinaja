@@ -75,6 +75,9 @@ export const ReadingMode: React.FC = () => {
     const ep = episode;
 
     const load = async (): Promise<boolean> => {
+      // Reset pemulihan scroll untuk episode apa pun, termasuk saat user
+      // memakai tombol back/forward browser (bukan hanya next/prev).
+      restoredRef.current = false;
       if (isKitsuId(cid)) {
         const { data } = await fetchMangaDetail(cid);
         if (cancelled) return false;
@@ -260,14 +263,32 @@ export const ReadingMode: React.FC = () => {
     ? `${t('read.chapterLabel')} ${episode} — ${chapterTitle}`
     : `${t('read.chapterLabel')} ${episode}`;
 
+  /**
+   * Kembali keluar dari mode baca. Kalau pembaca masuk dari halaman lain
+   * (detail/Home), kembali ke halaman itu. Kalau link dibuka langsung,
+   * fallback ke detail komik agar tidak keluar dari aplikasi.
+   */
+  const handleBack = () => {
+    const historyIdx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+    if (historyIdx > 0) {
+      navigate(-1);
+    } else {
+      navigate(`/comic/${id}`, { replace: true });
+    }
+  };
+
   const handleGoToChapter = async (chapterNum: number) => {
     const target = chapters.find((c) => c.number === chapterNum) ?? null;
 
     // Jangan biarkan pembaca masuk chapter premium yang belum dibeli:
     // tampilkan modal pembayaran di tempat, baru pindah setelah sukses.
     if (target && target.isPremium && !isOwner) {
-      const known = unlockedMap[target.id];
-      const unlocked = known ?? (await isChapterUnlocked(user?.id || '', target.id));
+      // Hanya percaya cache kalau statusnya sudah terbuka. Kalau false/belum
+      // diketahui, cek ulang ke DB agar tidak menagih dua kali.
+      const unlocked =
+        unlockedMap[target.id] === true
+          ? true
+          : await isChapterUnlocked(user?.id || '', target.id);
       if (!unlocked) {
         setPaywallChapter(target);
         return;
@@ -277,15 +298,22 @@ export const ReadingMode: React.FC = () => {
     setLoading(true);
     setPages([]);
     restoredRef.current = false;
-    navigate(`/read/${id}/${chapterNum}`);
+    // replace: pindah chapter tidak menumpuk history, sehingga tombol back
+    // tetap keluar dari reader (ke detail/Home), bukan ke chapter sebelumnya.
+    navigate(`/read/${id}/${chapterNum}`, { replace: true });
   };
 
   const handleUnlockedChapter = async () => {
     if (!comic || !lockedChapter) return;
     const chapter = lockedChapter;
+    setLoading(true);
+    setPages([]);
+    setLoadError(false);
     setIsLocked(false);
     setLockedChapter(null);
+    setUnlockedMap((prev) => ({ ...prev, [chapter.id]: true }));
     setChapterTitle(chapter.title ?? '');
+    restoredRef.current = false;
     await recordChapterView(comic.id, chapter.id);
     await recordChapterRead({
       comicId: comic.id,
@@ -298,8 +326,15 @@ export const ReadingMode: React.FC = () => {
       rating: comic.rating ?? '4.9',
       views: comic.views ?? '12.4K',
     });
-    const { data: pageUrls } = await getChapterPages(chapter.id);
-    if (pageUrls) setPages(pageUrls);
+    const { data: pageUrls, error } = await getChapterPages(chapter.id);
+    if (error) {
+      setLoadError(true);
+      setLoading(false);
+      return;
+    }
+    setPages(pageUrls);
+    setLoadedEpisode(episode ?? null);
+    setLoading(false);
   };
 
   const zoomOut = () => setZoom((z) => Math.max(50, z - 25));
@@ -325,7 +360,7 @@ export const ReadingMode: React.FC = () => {
       <header className="sticky top-0 w-full bg-[var(--color-nav)] px-4 md:px-8 py-3.5 min-h-14 flex items-center justify-between gap-2 z-50 border-b border-white/10 shadow-sm">
         <button
           type="button"
-          onClick={() => navigate(-1)}
+          onClick={handleBack}
           aria-label={t('common.back')}
           className="min-w-11 min-h-11 flex items-center justify-center rounded-lg text-[#F4EFE6] hover:bg-white/10 transition-colors shrink-0 cursor-pointer"
         >
@@ -407,7 +442,7 @@ export const ReadingMode: React.FC = () => {
             comicId={comic?.id ?? id ?? ''}
             comicTitle={comic?.title ?? ''}
             creatorId={comic?.authorId}
-            onClose={() => navigate(`/comic/${id}`)}
+            onClose={handleBack}
             onUnlocked={handleUnlockedChapter}
           />
         </main>
@@ -704,7 +739,7 @@ export const ReadingMode: React.FC = () => {
             setLoading(true);
             setPages([]);
             restoredRef.current = false;
-            navigate(`/read/${id}/${target.number}`);
+            navigate(`/read/${id}/${target.number}`, { replace: true });
           }}
         />
       )}

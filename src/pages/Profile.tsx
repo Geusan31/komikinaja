@@ -586,7 +586,7 @@ export const Profile: React.FC = () => {
                   <div className="bg-background/80 rounded-lg p-3.5 border border-primary/10">
                     <p className="text-xs text-gray-600">{t('wallet.grossEarnings')}</p>
                     <p className="text-xl font-heading font-bold text-primary mt-1">
-                      {creatorEarnings?.grossCoins ?? 0} <span className="text-xs font-normal">Koin</span>
+                      {creatorEarnings?.grossCoins ?? 0} {t('common.coinUnit')}
                     </p>
                     <p className="text-[11px] text-gray-500 mt-0.5">
                       Pendapatan kotor simulasi
@@ -596,7 +596,7 @@ export const Profile: React.FC = () => {
                   <div className="bg-background/80 rounded-lg p-3.5 border border-primary/10">
                     <p className="text-xs text-gray-600">{t('wallet.platformFee')}</p>
                     <p className="text-xl font-heading font-bold text-gray-600 mt-1">
-                      {creatorEarnings?.platformFeeCoins ?? 0} <span className="text-xs font-normal">Koin</span>
+                      {creatorEarnings?.platformFeeCoins ?? 0} {t('common.coinUnit')}
                     </p>
                     <p className="text-[11px] text-gray-500 mt-0.5">30% untuk platform</p>
                   </div>
@@ -604,7 +604,7 @@ export const Profile: React.FC = () => {
                   <div className="bg-background/80 rounded-lg p-3.5 border border-primary/20">
                     <p className="text-xs text-primary font-semibold">{t('wallet.netEarnings')}</p>
                     <p className="text-xl font-heading font-bold text-primary mt-1">
-                      {creatorEarnings?.netCoins ?? 0} <span className="text-xs font-normal">Koin</span>
+                      {creatorEarnings?.netCoins ?? 0} {t('common.coinUnit')}
                     </p>
                     <p className="text-[11px] text-gray-600 font-medium mt-0.5">
                       ≈ Rp {(creatorEarnings?.estimatedNetIdr ?? 0).toLocaleString('id-ID')} (Simulasi)

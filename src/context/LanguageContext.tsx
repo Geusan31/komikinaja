@@ -29,6 +29,8 @@ export const translations: Translations = {
     'common.retry': 'Coba Lagi',
     'common.back': 'Kembali',
     'common.loading': 'Memuat...',
+    'common.coinUnit': 'Koin',
+
     'common.loadError': 'Gagal memuat data. Periksa koneksi internetmu.',
     'common.empty': 'Tidak ada data tersedia.',
     'common.soon': 'Segera hadir',
@@ -407,6 +409,7 @@ export const translations: Translations = {
     'common.retry': 'Retry',
     'common.back': 'Back',
     'common.loading': 'Loading...',
+    'common.coinUnit': 'Coins',
     'common.loadError': 'Failed to load data. Check your internet connection.',
     'common.empty': 'No data available.',
     'common.soon': 'Coming soon',
