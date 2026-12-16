@@ -22,6 +22,11 @@ export interface CreatorComic {
   genres: string[];
   authorName: string;
   createdAt: string;
+  /** Jumlah chapter nyata (dihitung dari relasi `chapters`). */
+  chapterCount?: number;
+  /** Rating & jumlah pembaca: hanya jika tersedia dari sumber nyata. */
+  rating?: string;
+  views?: string;
 }
 
 export interface CreatorChapter {
@@ -44,6 +49,7 @@ interface ComicRow {
   created_at: string;
   author_id: string;
   profiles: { username: string | null } | null;
+  chapters?: { id: string }[] | null;
 }
 
 const mapComic = (row: ComicRow): CreatorComic => ({
@@ -55,10 +61,11 @@ const mapComic = (row: ComicRow): CreatorComic => ({
   genres: row.genres ?? [],
   authorName: row.profiles?.username ?? 'Author',
   createdAt: row.created_at,
+  chapterCount: row.chapters?.length ?? 0,
 });
 
 const COMIC_SELECT =
-  'id, title, description, cover_url, genres, created_at, author_id, profiles(username)';
+  'id, title, description, cover_url, genres, created_at, author_id, profiles(username), chapters(id)';
 
 /** Unggah satu berkas ke Storage dan kembalikan path-nya (bukan URL). */
 const uploadToStorage = async (userId: string, folder: string, file: File): Promise<string> => {

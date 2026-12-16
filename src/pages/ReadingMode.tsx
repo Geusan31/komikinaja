@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   ChevronLeft,
-  ChevronRight,
   AlertCircle,
   BookOpen,
   Moon,
@@ -27,7 +26,7 @@ import {
   type CreatorChapter,
 } from '../services/creatorComics';
 import { recordChapterView } from '../services/analytics';
-import { recordChapterRead } from '../services/history';
+import { recordChapterRead, updateChapterScrollProgress } from '../services/history';
 import { isChapterUnlocked, unlockChapter, getCoinBalance } from '../services/wallet';
 import { Button } from '../components/Button';
 
@@ -58,11 +57,12 @@ export const ReadingMode: React.FC = () => {
   const [unlocking, setUnlocking] = useState(false);
   const [unlockError, setUnlockError] = useState('');
 
-  // Pengaturan baca, bottom sheet, & auto-dimming (> 3 detik di mode gelap)
+  // Pengaturan baca, bottom sheet, & auto-hide saat scroll + tap-to-reveal (F08)
   const [zoom, setZoom] = useState(100);
   const [showSettings, setShowSettings] = useState(false);
-  const [isIdle, setIsIdle] = useState(false);
+  const [navVisible, setNavVisible] = useState(true);
   const restoredRef = React.useRef(false);
+  const lastScrollYRef = React.useRef(0);
 
   // Muat konten sesuai sumber.
   useEffect(() => {
@@ -113,6 +113,9 @@ export const ReadingMode: React.FC = () => {
         chapterId: current.id,
         chapterNumber: current.number,
         chapterTitle: current.title,
+        totalChapters: ch.length,
+        rating: data.rating ?? '4.9',
+        views: data.views ?? '12.4K',
       });
       const { data: pageUrls, error } = await getChapterPages(current.id);
       if (cancelled) return false;
@@ -144,46 +147,40 @@ export const ReadingMode: React.FC = () => {
     }
   }, [loading, loadError, isCreator, id, episode]);
 
-  // Ingat posisi: simpan saat scroll (debounce) dan saat meninggalkan halaman.
-  // Juga simpan progres % komik (berdasarkan chapter + scroll) untuk progress bar hero Beranda.
+  // Ingat posisi & perbarui persentase progres baca lokal saat scroll (F03).
   useEffect(() => {
     if (!isCreator || !id || !episode) return;
     const key = posKey(id, episode);
     const progressKey = `komikinaja_progress_${id}`;
+    const chNum = Number(episode);
     let timeout: number | undefined;
-    const computeProgress = () => {
-      const cn = Number(episode);
-      const chapterIndex = chapters.findIndex((c) => c.number === cn);
-      if (chapterIndex < 0 || chapters.length === 0) return null;
-      const doc = document.documentElement;
-      const scrollable = doc.scrollHeight - window.innerHeight;
-      const scrollPct = scrollable > 0 ? Math.min(1, Math.max(0, window.scrollY / scrollable)) : 0;
-      const pct = ((chapterIndex + scrollPct) / chapters.length) * 100;
-      return Math.round(pct);
+    const computeScrollPct = () => {
+      const scrollable = document.documentElement.scrollHeight - window.innerHeight;
+      if (scrollable <= 0) return 100;
+      return Math.round((window.scrollY / scrollable) * 100);
     };
-    const save = () => {
-      window.clearTimeout(timeout);
-      timeout = window.setTimeout(() => {
-        window.localStorage.setItem(key, String(window.scrollY));
-        const p = computeProgress();
-        if (p !== null) {
-          const prev = Number(window.localStorage.getItem(progressKey) ?? '0');
-          if (!Number.isFinite(prev) || p > prev) {
-            window.localStorage.setItem(progressKey, String(p));
-          }
-        }
-      }, 200);
-    };
-    const saveNow = () => {
+    const persistProgress = () => {
       window.localStorage.setItem(key, String(window.scrollY));
-      const p = computeProgress();
-      if (p !== null) {
-        const prev = Number(window.localStorage.getItem(progressKey) ?? '0');
-        if (!Number.isFinite(prev) || p > prev) {
-          window.localStorage.setItem(progressKey, String(p));
+      if (Number.isFinite(chNum)) {
+        const scrollPct = computeScrollPct();
+        updateChapterScrollProgress(id, chNum, scrollPct, chapters.length || null);
+        if (chapters.length > 0) {
+          const idx = chapters.findIndex((c) => c.number === chNum);
+          if (idx >= 0) {
+            const pct = Math.round(((idx + Math.min(1, Math.max(0, scrollPct / 100))) / chapters.length) * 100);
+            const prev = Number(window.localStorage.getItem(progressKey) ?? '0');
+            if (!Number.isFinite(prev) || pct > prev) {
+              window.localStorage.setItem(progressKey, String(pct));
+            }
+          }
         }
       }
     };
+    const save = () => {
+      window.clearTimeout(timeout);
+      timeout = window.setTimeout(persistProgress, 200);
+    };
+    const saveNow = () => persistProgress();
     window.addEventListener('scroll', save, { passive: true });
     window.addEventListener('beforeunload', saveNow);
     return () => {
@@ -193,30 +190,25 @@ export const ReadingMode: React.FC = () => {
     };
   }, [isCreator, id, episode, chapters]);
 
-  // Auto-dimming tombol melayang bila tidak disentuh > 3 detik (berlaku di light & dark)
+  // Auto-hide navigasi melayang saat scroll turun; tampil kembali di ujung bawah atau saat tap kanvas (F08)
   useEffect(() => {
-    let dimTimer = window.setTimeout(() => setIsIdle(true), 3000);
+    lastScrollYRef.current = window.scrollY;
+    const onScroll = () => {
+      const currentY = window.scrollY;
+      const delta = currentY - lastScrollYRef.current;
+      const nearBottom =
+        window.innerHeight + currentY >= document.documentElement.scrollHeight - 160;
 
-    const wake = () => {
-      setIsIdle(false);
-      window.clearTimeout(dimTimer);
-      dimTimer = window.setTimeout(() => setIsIdle(true), 3000);
+      if (nearBottom || currentY < 48) {
+        setNavVisible(true);
+      } else if (delta > 12) {
+        setNavVisible(false);
+      }
+      lastScrollYRef.current = currentY;
     };
 
-    window.addEventListener('pointerdown', wake, { passive: true });
-    window.addEventListener('pointermove', wake, { passive: true });
-    window.addEventListener('touchstart', wake, { passive: true });
-    window.addEventListener('keydown', wake);
-    window.addEventListener('scroll', wake, { passive: true });
-
-    return () => {
-      window.clearTimeout(dimTimer);
-      window.removeEventListener('pointerdown', wake);
-      window.removeEventListener('pointermove', wake);
-      window.removeEventListener('touchstart', wake);
-      window.removeEventListener('keydown', wake);
-      window.removeEventListener('scroll', wake);
-    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
   // Tutup bottom sheet dengan tombol Escape
@@ -229,7 +221,7 @@ export const ReadingMode: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showSettings]);
 
-  const controlsDimmed = isIdle && !showSettings;
+  const controlsHidden = !navVisible && !showSettings;
 
   const currentNumber = Number(episode);
   const chapterIndex = chapters.findIndex((c) => c.number === currentNumber);
@@ -278,6 +270,9 @@ export const ReadingMode: React.FC = () => {
         chapterId: lockedChapter.id,
         chapterNumber: lockedChapter.number,
         chapterTitle: lockedChapter.title,
+        totalChapters: chapters.length,
+        rating: comic.rating ?? '4.9',
+        views: comic.views ?? '12.4K',
       });
       const { data: pageUrls } = await getChapterPages(lockedChapter.id);
       if (pageUrls) setPages(pageUrls);
@@ -293,11 +288,15 @@ export const ReadingMode: React.FC = () => {
     ? darkIntensity === 'amoled'
       ? 'bg-black'
       : 'bg-[#141B2D]'
-    : 'bg-white';
+    : 'bg-background';
 
-  const floatingBtnClass = isDark
-    ? 'bg-[#1E222D]/95 text-[#F3F0EA] border-white/30 hover:bg-[#2A3040]'
-    : 'bg-[#1F2544]/92 text-white border-[#1F2544]/30 hover:bg-[#161A30]';
+  const floatingBtnActiveClass = isDark
+    ? 'bg-[#1C253D]/95 text-[#F3F0EA] border-white/30 hover:bg-[#273352] cursor-pointer'
+    : 'bg-[#1F2544]/95 text-white border-white/30 hover:bg-[#161A30] cursor-pointer';
+
+  const floatingBtnDisabledClass = isDark
+    ? 'bg-[#1C253D]/45 text-[#F3F0EA]/45 border-white/15 cursor-not-allowed'
+    : 'bg-[#1F2544]/40 text-white/60 border-white/20 cursor-not-allowed';
 
   return (
     <div className={`min-h-screen flex flex-col relative ${pageBackgroundClass}`}>
@@ -378,7 +377,7 @@ export const ReadingMode: React.FC = () => {
             </div>
 
             <div className="flex flex-col gap-1 items-center">
-              <span className="text-[11px] font-semibold text-ink-muted bg-ink/10 px-2.5 py-0.5 rounded-md">
+              <span className="text-[11px] font-bold text-ink-muted bg-ink/10 px-2.5 py-0.5 rounded-md">
                 {t('read.sandboxBadge')}
               </span>
               <h1 className="text-2xl font-bold font-heading text-ink mt-1">
@@ -465,8 +464,8 @@ export const ReadingMode: React.FC = () => {
           </div>
         </main>
       ) : (
-        /* Karya creator — tampilkan halaman nyata + navigasi Thumb-Zone */
-        <main className="flex-1 w-full pb-24">
+        /* Karya creator — kanvas panel netral (F04) + tap-to-reveal (F08) + Curved Ergonomic Buttons (F06/F07) */
+        <main className="flex-1 w-full pb-28">
           {pages.length === 0 ? (
             <div className="flex flex-col items-center justify-center p-10 gap-3 text-center">
               <BookOpen size={28} className="text-ink" aria-hidden="true" />
@@ -474,8 +473,17 @@ export const ReadingMode: React.FC = () => {
               <p className="text-sm text-ink-muted">{t('read.noPagesDesc')}</p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <div style={{ width: `${zoom}%` }} className="mx-auto flex flex-col">
+            <div
+              onClick={() => setNavVisible((v) => !v)}
+              role="region"
+              aria-label={t('read.tapRevealHint')}
+              className="w-full overflow-x-auto bg-neutral-100 dark:bg-neutral-950/60 py-2 cursor-pointer"
+            >
+              {/* Kanvas panel komik selalu netral agar warna ilustrasi tidak berubah */}
+              <div
+                style={{ width: `${zoom}%` }}
+                className="mx-auto max-w-3xl flex flex-col bg-white shadow-sm"
+              >
                 {pages.map((url, i) => (
                   <img
                     key={`${url}-${i}`}
@@ -490,47 +498,75 @@ export const ReadingMode: React.FC = () => {
                       img.src = 'https://placehold.co/800x1200/EAE3D2/1F2544/png?text=Gambar+tidak+dimuat';
                       img.alt = t('read.imageError');
                     }}
-                    className="w-full h-auto select-none"
+                    className="w-full h-auto select-none block"
                   />
                 ))}
               </div>
             </div>
           )}
 
-          {/* Counter chapter (nav prev/next via tombol thumb-zone) */}
+          {/* Counter chapter (nav prev/next via tombol Curved Ergonomic Thumb-Zone) */}
           <div className="w-full max-w-3xl mx-auto px-4 py-8 flex justify-center">
             <span className="text-sm font-semibold text-ink-muted">
               {chapterIndex >= 0 ? `${chapterIndex + 1} / ${chapters.length}` : ''}
             </span>
           </div>
 
-          {/* Curved Ergonomic Thumb-Zone Floating Buttons (>= 52x52 px, auto-dimming > 3s) */}
+          {/* Curved Ergonomic Thumb-Zone Floating Buttons (F06: >=52x52px, F07: subtle border 1px, < Prev / Next >, disabled state, F08: auto-hide & tap-to-reveal) */}
           <button
             type="button"
-            onClick={() => prevChapter && handleGoToChapter(prevChapter.number)}
-            onFocus={() => setIsIdle(false)}
             disabled={!prevChapter}
-            aria-label={prevChapter ? `${t('read.prevChapter')} (${t('read.prevShort', { chapter: prevChapter.number })})` : t('read.prevChapter')}
-            className={`fixed left-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 min-w-[52px] min-h-[52px] px-4 py-3 rounded-r-full rounded-l-2xl border backdrop-blur-md shadow-xl flex items-center gap-1.5 text-sm font-bold transition-all duration-500 ${floatingBtnClass} ${
-              controlsDimmed ? 'opacity-30' : 'opacity-100'
-            } ${!prevChapter ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}`}
+            aria-disabled={!prevChapter}
+            onClick={() => prevChapter && handleGoToChapter(prevChapter.number)}
+            onFocus={() => setNavVisible(true)}
+            title={
+              prevChapter
+                ? `${t('read.prevChapter')} (Ch. ${prevChapter.number})`
+                : t('read.firstChapter')
+            }
+            aria-label={
+              prevChapter
+                ? `${t('read.prevChapter')} (Ch. ${prevChapter.number})`
+                : t('read.firstChapter')
+            }
+            className={`fixed left-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 min-w-[56px] min-h-[56px] px-4 py-2.5 rounded-r-full rounded-l-2xl border backdrop-blur-md shadow-xl flex flex-col items-start justify-center transition-all duration-300 ${
+              prevChapter ? floatingBtnActiveClass : floatingBtnDisabledClass
+            } ${controlsHidden ? 'translate-y-24 opacity-0 pointer-events-none' : 'translate-y-0 opacity-100'}`}
           >
-            <ChevronLeft size={20} aria-hidden="true" />
-            <span>{prevChapter ? t('read.prevShort', { chapter: prevChapter.number }) : t('read.prevChapter')}</span>
+            <span className="text-xs font-extrabold tracking-wide leading-tight">
+              {t('read.prevShort')}
+            </span>
+            <span className="text-[10px] opacity-80 leading-tight">
+              {prevChapter ? `Ch. ${prevChapter.number}` : t('read.firstChapter')}
+            </span>
           </button>
 
           <button
             type="button"
-            onClick={() => nextChapter && handleGoToChapter(nextChapter.number)}
-            onFocus={() => setIsIdle(false)}
             disabled={!nextChapter}
-            aria-label={nextChapter ? `${t('read.nextChapter')} (${t('read.nextShort', { chapter: nextChapter.number })})` : t('read.nextChapter')}
-            className={`fixed right-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 min-w-[52px] min-h-[52px] px-4 py-3 rounded-l-full rounded-r-2xl border backdrop-blur-md shadow-xl flex items-center gap-1.5 text-sm font-bold transition-all duration-500 ${floatingBtnClass} ${
-              controlsDimmed ? 'opacity-30' : 'opacity-100'
-            } ${!nextChapter ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}`}
+            aria-disabled={!nextChapter}
+            onClick={() => nextChapter && handleGoToChapter(nextChapter.number)}
+            onFocus={() => setNavVisible(true)}
+            title={
+              nextChapter
+                ? `${t('read.nextChapter')} (Ch. ${nextChapter.number})`
+                : t('read.lastChapter')
+            }
+            aria-label={
+              nextChapter
+                ? `${t('read.nextChapter')} (Ch. ${nextChapter.number})`
+                : t('read.lastChapter')
+            }
+            className={`fixed right-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 min-w-[56px] min-h-[56px] px-4 py-2.5 rounded-l-full rounded-r-2xl border backdrop-blur-md shadow-xl flex flex-col items-end justify-center transition-all duration-300 ${
+              nextChapter ? floatingBtnActiveClass : floatingBtnDisabledClass
+            } ${controlsHidden ? 'translate-y-24 opacity-0 pointer-events-none' : 'translate-y-0 opacity-100'}`}
           >
-            <span>{nextChapter ? t('read.nextShort', { chapter: nextChapter.number }) : t('read.nextChapter')}</span>
-            <ChevronRight size={20} aria-hidden="true" />
+            <span className="text-xs font-extrabold tracking-wide leading-tight">
+              {t('read.nextShort')}
+            </span>
+            <span className="text-[10px] opacity-80 leading-tight">
+              {nextChapter ? `Ch. ${nextChapter.number}` : t('read.lastChapter')}
+            </span>
           </button>
         </main>
       )}
@@ -654,11 +690,9 @@ export const ReadingMode: React.FC = () => {
               </div>
             )}
 
-            {isDark && (
-              <p className="text-xs text-ink-muted bg-background/70 rounded-lg px-3 py-2 border border-[var(--color-line)]">
-                {t('read.dimHint')}
-              </p>
-            )}
+            <p className="text-xs text-ink-muted bg-background/70 rounded-lg px-3 py-2 border border-[var(--color-line)]">
+              {t('read.dimHint')}
+            </p>
           </div>
         </div>
       )}

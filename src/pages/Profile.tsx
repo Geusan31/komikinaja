@@ -555,8 +555,8 @@ export const Profile: React.FC = () => {
                     <div>
                       <h4 className="font-heading font-bold text-primary text-base flex items-center gap-2">
                         {t('wallet.creatorEarnings')}
-                        <span className="text-[11px] font-semibold text-primary/70 bg-primary/10 px-2 py-0.5 rounded-md">
-                          Simulasi • Sandbox
+                        <span className="text-[11px] font-bold text-primary/80 bg-primary/10 px-2 py-0.5 rounded-md">
+                          DEMO • Simulasi
                         </span>
                       </h4>
                       <p className="text-xs text-gray-600 mt-0.5">

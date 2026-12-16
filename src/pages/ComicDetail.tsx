@@ -49,8 +49,8 @@ import type { SupporterLeaderboardItem, SupportMessage } from '../types/monetiza
 // ---------------------------------------------------------------------------
 
 const SimulationBadge: React.FC = () => (
-  <span className="text-[11px] font-semibold text-primary/70 bg-primary/10 px-2.5 py-0.5 rounded-md">
-    Simulasi • Sandbox
+  <span className="text-[11px] font-bold text-primary/80 bg-primary/10 px-2.5 py-0.5 rounded-md">
+    DEMO • Simulasi
   </span>
 );
 

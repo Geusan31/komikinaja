@@ -18,11 +18,24 @@ export const isNightTime = (date: Date = new Date()): boolean => {
   return hour >= 18 || hour < 6;
 };
 
-/** Tentukan tema akhir ('light' | 'dark') berdasarkan mode dan waktu lokal. */
-export const resolveTheme = (mode: ThemeMode, date: Date = new Date()): ResolvedTheme => {
+/** Cek preferensi sistem operasi/browser (`prefers-color-scheme: dark`). */
+export const getSystemPrefersDark = (): boolean => {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+};
+
+/**
+ * Tentukan tema akhir ('light' | 'dark') berdasarkan mode, waktu lokal (18.00–06.00),
+ * serta preferensi sistem `prefers-color-scheme` saat mode 'auto'.
+ */
+export const resolveTheme = (
+  mode: ThemeMode,
+  date: Date = new Date(),
+  prefersDark = false,
+): ResolvedTheme => {
   if (mode === 'light') return 'light';
   if (mode === 'dark') return 'dark';
-  return isNightTime(date) ? 'dark' : 'light';
+  return isNightTime(date) || prefersDark ? 'dark' : 'light';
 };
 
 const getInitialMode = (): ThemeMode => {
@@ -35,25 +48,23 @@ const getInitialMode = (): ThemeMode => {
   return 'auto';
 };
 
-/** Deteksi preferensi warna sistem (prefers-color-scheme). */
-const systemPrefersDark = (): boolean => {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-  return window.matchMedia('(prefers-color-scheme: dark)').matches;
-};
-
 const getInitialIntensity = (): DarkIntensity => {
   if (typeof window === 'undefined') return 'gray';
   const stored = window.localStorage.getItem(INTENSITY_STORAGE_KEY);
   return stored === 'amoled' ? 'amoled' : 'gray';
 };
 
+export type ThemePreset = 'auto' | 'light' | 'slate' | 'amoled';
+
 interface ThemeContextType {
   mode: ThemeMode;
   darkIntensity: DarkIntensity;
   resolvedTheme: ResolvedTheme;
+  activePreset: ThemePreset;
   isAutoNight: boolean;
   setMode: (mode: ThemeMode) => void;
   setDarkIntensity: (intensity: DarkIntensity) => void;
+  selectPreset: (preset: ThemePreset) => void;
   cycleQuickMode: () => void;
 }
 
@@ -63,32 +74,39 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   const [mode, setMode] = useState<ThemeMode>(getInitialMode);
   const [darkIntensity, setDarkIntensity] = useState<DarkIntensity>(getInitialIntensity);
   const [autoNight, setAutoNight] = useState<boolean>(() => isNightTime());
-  const [systemDark, setSystemDark] = useState<boolean>(() => systemPrefersDark());
+  const [systemDark, setSystemDark] = useState<boolean>(() => getSystemPrefersDark());
 
   const resolvedTheme: ResolvedTheme =
-    mode === 'auto'
-      ? (autoNight || systemDark ? 'dark' : 'light')
-      : mode === 'dark'
-        ? 'dark'
-        : 'light';
+    mode === 'auto' ? (autoNight || systemDark ? 'dark' : 'light') : mode;
 
-  // Perbarui deteksi waktu lokal tiap menit saat mode otomatis aktif
+  const activePreset: ThemePreset =
+    mode === 'auto'
+      ? 'auto'
+      : mode === 'light'
+        ? 'light'
+        : darkIntensity === 'amoled'
+          ? 'amoled'
+          : 'slate';
+
+  // Perbarui deteksi waktu lokal tiap menit & dengarkan prefers-color-scheme saat mode otomatis aktif
   useEffect(() => {
     if (mode !== 'auto') return;
     const timer = window.setInterval(() => {
       setAutoNight(isNightTime());
     }, 60_000);
-    return () => window.clearInterval(timer);
-  }, [mode]);
 
-  // Dengarkan perubahan preferensi warna sistem
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const handler = (e: MediaQueryListEvent) => setSystemDark(e.matches);
-    mq.addEventListener('change', handler);
-    return () => mq.removeEventListener('change', handler);
-  }, []);
+    const mediaQuery =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-color-scheme: dark)')
+        : null;
+    const handleMediaChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    mediaQuery?.addEventListener?.('change', handleMediaChange);
+
+    return () => {
+      window.clearInterval(timer);
+      mediaQuery?.removeEventListener?.('change', handleMediaChange);
+    };
+  }, [mode]);
 
   // Sinkronkan atribut DOM dan localStorage agar seluruh aplikasi mengikuti tema aktif
   useEffect(() => {
@@ -102,12 +120,36 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     root.style.colorScheme = resolvedTheme;
   }, [mode, darkIntensity, resolvedTheme]);
 
+  const selectPreset = (preset: ThemePreset) => {
+    if (preset === 'auto') {
+      setMode('auto');
+      setDarkIntensity('gray');
+      return;
+    }
+    if (preset === 'light') {
+      setMode('light');
+      return;
+    }
+    if (preset === 'slate') {
+      setMode('dark');
+      setDarkIntensity('gray');
+      return;
+    }
+    setMode('dark');
+    setDarkIntensity('amoled');
+  };
+
+  /** Quick 1-tap cycle: Auto → Cream Light → Slate Dark → AMOLED Black → Auto */
   const cycleQuickMode = () => {
-    setMode((prev) => {
-      if (prev === 'auto') return 'dark';
-      if (prev === 'dark') return 'light';
-      return 'auto';
-    });
+    if (activePreset === 'auto') {
+      selectPreset(resolvedTheme === 'dark' ? 'light' : 'slate');
+    } else if (activePreset === 'light') {
+      selectPreset('slate');
+    } else if (activePreset === 'slate') {
+      selectPreset('amoled');
+    } else {
+      selectPreset('auto');
+    }
   };
 
   return (
@@ -116,9 +158,11 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         mode,
         darkIntensity,
         resolvedTheme,
-        isAutoNight: autoNight,
+        activePreset,
+        isAutoNight: autoNight || systemDark,
         setMode,
         setDarkIntensity,
+        selectPreset,
         cycleQuickMode,
       }}
     >
